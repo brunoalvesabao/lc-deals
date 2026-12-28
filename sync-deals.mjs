@@ -20,7 +20,7 @@ import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright-extra';
 import stealth from 'puppeteer-extra-plugin-stealth';
 import fs from 'node:fs';
-import { shops as PC_STORES, offers, artwork } from './lib/pc.mjs';
+import { shops as PC_STORES, offers, artwork, prefetchPages } from './lib/pc.mjs';
 import { nintendoCatalog } from './lib/nintendo.mjs';
 import { gamesporium } from './lib/gamesporium.mjs';
 import { nuuvemCards } from './lib/nuuvem.mjs';
@@ -161,10 +161,11 @@ async function collectShop(store) {
   if (!ITAD_KEY) throw new Error('Falta o secret ITAD_API_KEY');
   const rows = [];
   const getPage = async (id, offset) => {
-    if (offset) await sleep(500);
+    if (offset && store.key !== 'steam') await sleep(500);
     return fetchJson(`https://api.isthereanydeal.com/deals/v2?key=${ITAD_KEY}&country=BR&shops=${id}&limit=200&offset=${offset}&sort=-cut`);
   };
-  for await (const g of offers(store, getPage)) {
+  const read = store.key === 'steam' ? prefetchPages(getPage) : getPage;
+  for await (const g of offers(store, read)) {
     const d = g.deal || {};
     const sale = await toBRL(d.price?.amount, d.price?.currency);
     const reg = await toBRL(d.regular?.amount, d.regular?.currency);
@@ -1029,7 +1030,7 @@ async function collectMeta() {
 // Execução
 // ---------------------------------------------------------------------
 const SOURCES = [
-  ...PC_STORES.map(store => ({ name: store.key, label: store.key, fn: () => collectShop(store), timeout: 24 * 60e3, pc: true })),
+  ...PC_STORES.map(store => ({ name: store.key, label: store.key, fn: () => collectShop(store), timeout: (store.key === 'steam' ? 36 : 24) * 60e3, pc: true })),
   { name: 'itad', label: 'Bundles e brindes', fn: collectExtras, timeout: 5 * 60e3 },
   { name: 'epic_free', label: 'Epic grátis', fn: collectEpicFree, timeout: 60e3 },
   { name: 'xbox', label: 'Xbox', fn: collectXbox, timeout: 18 * 60e3 },
@@ -1053,7 +1054,7 @@ async function save(task, result) {
   const rows = result.rows || result;
   const previous = await selectAll('deals', '*', q => scope(q).order('id'));
   const { count, changed, stale } = diffSnapshot(previous, rows);
-  for (const part of chunk(changed, 300)) {
+  for (const part of chunk(changed, 500)) {
     const { error } = await supabase.from('deals').upsert(part, { onConflict: 'id' });
     if (error) throw new Error('Supabase (ofertas): ' + error.message);
   }

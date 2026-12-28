@@ -13,10 +13,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: lc-deals-sync
-  cancel-in-progress: false
-
 jobs:
   sync:
     # Cada loja roda numa máquina separada, todas ao mesmo tempo
@@ -26,7 +22,10 @@ jobs:
         source: [steam, nuuvem_gift, gamebillet, playsum, greenmangaming, gamersgate, gamesporium, fanatical, epic, nuuvem, humble, itad, epic_free, xbox, nintendo, playstation, instant_gaming, loaded, meta]
     name: ${{ matrix.source }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    concurrency:
+      group: lc-deals-store-${{ matrix.source }}
+      cancel-in-progress: false
+    timeout-minutes: 45
     steps:
       - name: Pular se não foi pedida
         id: check
