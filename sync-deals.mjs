@@ -22,6 +22,7 @@ import stealth from 'puppeteer-extra-plugin-stealth';
 import fs from 'node:fs';
 import { shops as PC_STORES, offers, artwork } from './lib/pc.mjs';
 import { nintendoCatalog } from './lib/nintendo.mjs';
+import { gamesporium } from './lib/gamesporium.mjs';
 import { nuuvemCards } from './lib/nuuvem.mjs';
 import { request } from './lib/http.mjs';
 import { diffSnapshot } from './lib/snapshot.mjs';
@@ -156,6 +157,7 @@ function withTimeout(promise, ms, label) {
 // ---------------------------------------------------------------------
 // 1) Catálogos de PC. Cada loja publica seu próprio resultado.
 async function collectShop(store) {
+  if (store.key === 'gamesporium') return (await gamesporium()).map(row => baseRow('gamesporium', row));
   if (!ITAD_KEY) throw new Error('Falta o secret ITAD_API_KEY');
   const rows = [];
   const getPage = async (id, offset) => {
@@ -1042,6 +1044,7 @@ const SOURCES = [
 async function save(task, result) {
   const source = task.pc ? 'itad' : task.name;
   const scope = q => {
+    if (task.name === 'gamesporium') return q.eq('store', 'gamesporium').in('source', ['gamesporium', 'itad']);
     q = q.eq('source', source);
     if (task.pc) return q.eq('store', task.name).like('id', task.name + ':itad-%');
     if (source === 'itad') return q.not('id', 'like', '%:itad-%');
