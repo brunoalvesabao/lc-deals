@@ -56,7 +56,7 @@ create table public.sync_runs (
 
 -- Gatilho: mantém own_low, histórico e a flag de menor preço
 create or replace function public.deals_before_write() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = '' as $$
 begin
   new.updated_at := now();
 
@@ -86,7 +86,7 @@ for each row execute function public.deals_before_write();
 
 -- AFTER evita o INSERT especulativo de um UPSERT. Só registra o resultado real.
 create or replace function public.record_deal_price() returns trigger
-language plpgsql as $$
+language plpgsql set search_path = '' as $$
 begin
   if new.discount_price is not null and
      (tg_op = 'INSERT' or new.discount_price is distinct from old.discount_price) then
