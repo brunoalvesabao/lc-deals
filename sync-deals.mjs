@@ -687,8 +687,7 @@ async function cardsToRows(cards, { source, store }) {
 }
 
 async function collectNuuvemGiftCards() {
-  const cards = (await nuuvemCards()).filter(c => classifyGiftCard(c.title).isGift);
-  return cardsToRows(cards, { source: 'nuuvem_gift', store: 'nuuvem' });
+  return (await nuuvemCards()).map(card => baseRow('nuuvem_gift', card));
 }
 
 // Plataforma do gift card pela página onde ele aparece na Instant Gaming
