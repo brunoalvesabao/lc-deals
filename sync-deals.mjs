@@ -1,16 +1,13 @@
 // =====================================================================
 // LC Deals — coletor de ofertas (roda no GitHub Actions)
 //
-// Estratégia: buscar nas FONTES ORIGINAIS, não nos agregadores.
-//   PC (10 lojas regionais)         -> API do IsThereAnyDeal (preço em R$ + menor histórico)
+// Fontes regionais e vitrines oficiais.
+//   PC (lojas regionais)             -> API do IsThereAnyDeal (preço em R$ + menor histórico)
 //   Jogos grátis                     -> Epic (oficial) + brindes do IsThereAnyDeal
 //   Xbox                             -> API pública da Microsoft Store (mercado BR)
 //   Nintendo                         -> busca da Nintendo (Algolia) + API oficial de preços BR
 //   PlayStation                      -> PS Store BR (a mesma API que o site deles usa)
 //   Gift cards                       -> vitrine da Nuuvem e Instant Gaming
-//
-// NTDeals/XBDeals/PSDeals NÃO são usados: eles só repetem os preços das lojas
-// oficiais e bloqueiam robôs (Cloudflare). Buscando direto na fonte não há bloqueio.
 //
 // Cada coletor é isolado: se um falhar, os outros continuam, e o motivo vai
 // para a tabela sync_runs (aparece no site) e para o log do Actions.
@@ -954,11 +951,17 @@ const META_MAX = Number(process.env.META_MAX || 600);
 
 async function selectAll(table, cols, build = q => q) {
   const out = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await build(supabase.from(table).select(cols)).range(from, from + 999);
+  const key = table === 'game_meta' ? 'game_key' : 'id';
+  let after;
+  for (;;) {
+    const query = build(supabase.from(table).select(cols)).order(key).limit(1000);
+    const { data, error } = await (after == null ? query : query.gt(key, after));
     if (error) throw new Error(`Supabase (${table}): ${error.message}`);
     out.push(...data);
     if (data.length < 1000) break;
+    const last = data.at(-1)[key];
+    if (last == null || after === last) throw new Error('Cursor inválido na tabela ' + table);
+    after = last;
   }
   return out;
 }
@@ -990,13 +993,13 @@ async function collectMeta() {
   }
 
   // 2) Jogos de PC em oferta agora (o id do ITAD está dentro do id da oferta)
-  const deals = await selectAll('deals', 'id,discount_pct', q => q.order('id').eq('source', 'itad').like('id', '%:itad-%'));
+  const deals = await selectAll('deals', 'id,discount_pct', q => q.eq('source', 'itad').like('id', '%:itad-%'));
   const cut = new Map();
   for (const d of deals) { const id = d.id.split(':itad-')[1]; if (id) cut.set(id, Math.max(cut.get(id) || 0, d.discount_pct || 0)); }
   const ids = [...cut.keys()];
 
   // 3) Pula os que já têm nota buscada nos últimos 30 dias
-  const known = await selectAll('game_meta', 'itad_id,meta_fetched_at', q => q.order('game_key').not('meta_fetched_at', 'is', null));
+  const known = await selectAll('game_meta', 'game_key,itad_id,meta_fetched_at', q => q.not('meta_fetched_at', 'is', null));
   const cutoff = Date.now() - 30 * 864e5;
   const fresh = new Set(known.filter(k => Date.parse(k.meta_fetched_at) > cutoff).map(k => k.itad_id));
   // Metade da cota para os mais desejados, metade para os maiores descontos (os que aparecem em "Destaques")
@@ -1060,7 +1063,7 @@ async function save(task, result) {
     return q;
   };
   const rows = result.rows || result;
-  const previous = await selectAll('deals', '*', q => scope(q).order('id'));
+  const previous = await selectAll('deals', '*', scope);
   const { count, changed, stale } = diffSnapshot(previous, rows);
   for (const part of chunk(changed, 500)) {
     const { error } = await supabase.from('deals').upsert(part, { onConflict: 'id' });

@@ -21,9 +21,6 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/MaterialDesign-Webfont/7.4.47/css/materialdesignicons.min.css">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js"></script>
-<script src="ranking.js"></script>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --panel2: #1c2330; --line: #2a3240; --line2: #3b4558;
@@ -123,7 +120,9 @@
   .mitem .picon { height: 30px; width: 30px; }
   .mlogo { display: block; flex: none; background: currentColor; -webkit-mask: var(--m) center / contain no-repeat; mask: var(--m) center / contain no-repeat; }
   .emblem { height: 26px; width: 26px; border-radius: 6px; display: block; flex: none; }
-  .pchip .cl { height: 20px; width: auto; border-radius: 4px; display: block; }
+  .plats .all { order: -2; }
+  .plats [data-pcmenu], .plats [data-cards] { order: -1; }
+  .plats [data-cards] img { height: 24px; border-radius: 5px; }
   .mitem small { margin-left: auto; color: var(--muted); }
   .mitem.off { opacity: .45; }
   .msep { height: 1px; background: var(--line); margin: 6px 4px; }
@@ -141,17 +140,29 @@
   .summary { color: var(--muted); font-size: 13px; margin: 14px 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
   .active-f { display: inline-flex; align-items: center; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 2px 4px 2px 10px; font-size: 12px; color: var(--text); }
   .active-f button { border: 0; background: none; cursor: pointer; color: var(--muted); font-size: 15px; padding: 0 4px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 14px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(182px, 1fr)); gap: 14px; }
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; display: flex; flex-direction: column; cursor: pointer; transition: transform .12s, border-color .12s; }
   .card:hover { transform: translateY(-2px); border-color: var(--line2); }
   .card.wish { border-color: var(--hot); }
   .card.target { box-shadow: 0 0 0 2px var(--good); }
-  .thumb { position: relative; aspect-ratio: 16 / 9; background: var(--panel2); overflow: hidden; }
+  .thumb { position: relative; aspect-ratio: 2 / 3; flex: none; background: var(--panel2); overflow: hidden; }
   .thumb::before { content: ''; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, var(--shimmer) 50%, transparent 70%); background-size: 200% 100%; animation: shimmer 1.2s linear infinite; }
   .thumb.ok::before, .thumb.err::before, .thumb.noimg::before { display: none; }
   @keyframes shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
-  .thumb img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: cover; display: block; opacity: 0; transition: opacity .25s; }
+  .thumb img { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; object-fit: contain; display: block; opacity: 0; transition: opacity .25s; }
   .thumb.ok img { opacity: 1; }
+  .thumb.framed::after { content: ""; position: absolute; inset: -12%; background: var(--art) center/cover; filter: blur(14px) brightness(.55); }
+  .skeleton { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .skeleton::after { content: ""; display: block; height: 65px; margin: 14px; background: linear-gradient(var(--panel2) 0 14px, transparent 14px 26px, var(--panel2) 26px 38px, transparent 38px 50px, var(--panel2) 50px) left / 72% 100% no-repeat; }
+  @media (prefers-reduced-motion: reduce) { .thumb::before { animation: none; } }
+  .summary:empty { min-height: 16px; }
+  .summary .loading { color: var(--accent2); display: inline-flex; gap: 6px; align-items: center; }
+  .slogo.mark { height: 30px; width: 133px; object-fit: contain; padding: 5px 8px; background: #202431; }
+  #pcMenu { min-width: min(285px, 92vw); }
+  @media (min-width: 740px) {
+    #pcMenu.open { display: grid; width: 535px; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
+    #pcMenu .msep, #pcMenu button:first-child { grid-column: 1/-1; }
+  }
   .ph { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-weight: 800; font-size: 28px; color: rgba(255,255,255,.85); text-align: center; padding: 10px; }
   .thumb.err .ph, .thumb.noimg .ph { display: flex; }
   .badge { position: absolute; z-index: 2; font-size: 11px; font-weight: 800; padding: 3px 7px; border-radius: 6px; }
@@ -168,7 +179,7 @@
   .tag { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em; padding: 2px 6px; border-radius: 5px; background: var(--panel2); color: var(--muted); }
   .mc { font-size: 11px; font-weight: 800; padding: 2px 6px; border-radius: 5px; color: #fff; }
   .mc.g { background: #22a355; } .mc.y { background: #d19a12; } .mc.r { background: #d43f3f; }
-  .price { margin-top: auto; display: flex; align-items: baseline; gap: 8px; }
+  .price { margin-top: auto; display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
   .now { font-size: 18px; font-weight: 800; }
   .was { font-size: 12px; color: var(--muted); text-decoration: line-through; }
   .approx { font-size: 11px; color: var(--warn); }
@@ -181,7 +192,7 @@
   .modal.open { display: flex; }
   .sheet { background: var(--panel); width: 100%; max-width: 720px; max-height: 90vh; overflow: auto; border-radius: 16px 16px 0 0; border: 1px solid var(--line); }
   @media (min-width: 720px) { .modal { align-items: center; } .sheet { border-radius: 16px; } }
-  .sheet .thumb { aspect-ratio: 16 / 7; }
+  .sheet .thumb { width: 100%; height: min(38vh, 380px); aspect-ratio: auto; }
   .sheet-body { padding: 16px; }
   .sheet h2 { margin: 0 0 6px; font-size: 20px; }
   .offers { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 14px; }
@@ -217,8 +228,7 @@
 
   .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%) translateY(20px); background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 10px; font-size: 14px; opacity: 0; pointer-events: none; transition: .2s; z-index: 60; max-width: calc(100% - 32px); text-align: center; }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-  footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 40px; }
-  footer a { text-decoration: underline; }
+  .scard p a { text-decoration: underline; }
   [hidden] { display: none !important; }
   .tag.sw2 { background: #e60012; color: white; }
   .b-rank { top: 8px; left: 8px; color: white; background: #151922eb; font-size: 13px; }
@@ -292,8 +302,14 @@
 
 <main class="wrap">
   <section id="listView">
-    <div class="summary" id="summary">Carregando ofertas…</div>
-    <div class="grid" id="grid"></div>
+    <div class="summary" id="summary" role="status"></div>
+    <div class="grid" id="grid" aria-busy="true"></div>
+    <script>
+      function placeholders() {
+        document.getElementById('grid').innerHTML = '<div class="skeleton" aria-hidden="true"><div class="thumb"></div></div>'.repeat(12);
+      }
+      placeholders();
+    </script>
     <div id="sentinel"></div>
   </section>
 
@@ -315,7 +331,7 @@
       </div>
       <div class="scard">
         <h3><i class="mdi mdi-store-check"></i> Status das lojas</h3>
-        <p>Resultado da última coleta de cada loja.</p>
+        <p>Resultado da última coleta de cada loja. Preços de PC e dados de popularidade via <a href="https://isthereanydeal.com" target="_blank" rel="noopener">IsThereAnyDeal</a>. Gamesporium, cartões da Nuuvem e consoles usam as vitrines das lojas.</p>
         <div id="storeStatus"></div>
       </div>
       <div class="scard">
@@ -339,7 +355,6 @@
     </div>
   </section>
 
-  <footer>Preços de PC fornecidos pela API do <a href="https://isthereanydeal.com" target="_blank" rel="noopener">IsThereAnyDeal</a>. Consoles direto das lojas oficiais (Nintendo, Microsoft, Sony). Uso pessoal.</footer>
 </main>
 
 <div class="pop" id="pcMenu" role="menu"></div>
@@ -349,12 +364,14 @@
 <div class="modal" id="modal"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
 
+<script src="config.js"></script>
+<script src="ranking.js"></script>
+<script src="catalog.js"></script>
 <script>
 // ======================================================================
 // Configuração — fica no arquivo config.js
 // ======================================================================
 const CFG = window.LC_CONFIG || {};
-const SUPABASE_URL = CFG.supabaseUrl || 'https://qnejqlblwzwrfvbsvean.supabase.co';
 const SUPABASE_ANON_KEY = CFG.anonKey || '';
 
 const STORES = {
@@ -364,12 +381,18 @@ const STORES = {
   instant_gaming: { label: 'Instant Gaming', color: '#ff5400', logo: 'img/stores/instant-gaming.png', named: true },
   humble:         { label: 'Humble Bundle',  color: '#cc2929', logo: 'img/stores/humble.svg', named: true, wordmark: true },
   loaded:         { label: 'Loaded',         color: '#2c2f66', logo: 'img/stores/loaded.png', named: true },
+  gamebillet:     { label: 'GameBillet', color: '#a14405', logo: 'img/stores/gamebillet.jpg' },
+  playsum:        { label: 'Playsum', color: '#6c3ac9', logo: 'img/stores/playsum.png', named: true, mark: true },
+  greenmangaming: { label: 'Green Man Gaming', color: '#087740', logo: 'img/stores/greenmangaming.png' },
+  gamersgate:     { label: 'GamersGate', color: '#1755ab', logo: 'img/stores/gamersgate.svg', named: true, mark: true },
+  gamesporium:    { label: 'Gamesporium', color: '#865713', logo: 'img/stores/gamesporium.png', named: true, mark: true },
+  fanatical:      { label: 'Fanatical', color: '#8e4809', logo: 'img/stores/fanatical.png' },
   nintendo:       { label: 'Nintendo eShop', color: '#e60012' },
   xbox:           { label: 'Xbox',           color: '#107c10' },
   playstation:    { label: 'PS Store',       color: '#0070d1' },
   outras:         { label: 'Outras',         color: '#666' },
 };
-const PC_STORES = ['steam', 'epic', 'nuuvem', 'instant_gaming', 'loaded', 'humble', 'outras'];
+const PC_STORES = ['steam', 'epic', 'nuuvem', 'instant_gaming', 'loaded', 'humble', 'gamebillet', 'playsum', 'greenmangaming', 'gamersgate', 'gamesporium', 'fanatical', 'outras'];
 const PLATFORMS = {
   switch: { mask: 'img/platforms/switch-mask.png',      w: 99, h: 22, color: '#e60012', title: 'Nintendo Switch' },
   switch2: { text: 'Switch 2', color: '#e60012', title: 'Nintendo Switch 2' },
@@ -379,11 +402,12 @@ const PLATFORMS = {
 };
 const PLATFORM_LABEL = { switch: 'Switch', switch2: 'Switch 2', ps: 'PlayStation', xbox: 'Xbox', pc: 'PC', giftcard: 'Gift card' };
 const PLATFORM_SOURCE = { switch: 'nintendo', switch2: 'nintendo', xbox: 'xbox', ps: 'playstation' };
-const SOURCE_NAMES = { itad: 'PC (Steam, Epic, Nuuvem, Humble)', epic_free: 'Epic grátis', xbox: 'Xbox', nintendo: 'Nintendo', playstation: 'PlayStation', nuuvem_gift: 'Gift cards Nuuvem', instant_gaming: 'Instant Gaming', loaded: 'Loaded (antiga CDKeys)', meta: 'Metascore e mais procurados' };
+const SOURCE_NAMES = { ...Object.fromEntries(PC_STORES.map(key => [key, STORES[key].label])), itad: 'Bundles e brindes', epic_free: 'Epic grátis', xbox: 'Xbox', nintendo: 'Nintendo', playstation: 'PlayStation', nuuvem_gift: 'Gift cards Nuuvem', instant_gaming: 'Instant Gaming', loaded: 'Loaded (antiga CDKeys)', meta: 'Metascore e mais procurados' };
 const PRICE_OPTS = [['', 'Qualquer'], ['10', 'Até R$ 10'], ['25', 'Até R$ 25'], ['50', 'Até R$ 50'], ['100', 'Até R$ 100'], ['200', 'Até R$ 200']];
 const OFF_OPTS = [[0, 'Qualquer'], [30, '30%+'], [50, '50%+'], [75, '75%+'], [90, '90%+']];
 const MC_OPTS = [[0, 'Qualquer'], [70, '70+'], [80, '80+'], [90, '90+']];
 const PAGE = 60;
+const byTitle = new Intl.Collator('pt-BR');
 
 const state = { tab: 'deals', platform: 'all', store: 'all', q: '', sort: 'hot', maxPrice: '', minOff: 0, minMc: 0, dlc: false, hideOwned: false, shown: PAGE,
   giftType: 'all', region: (() => { try { return localStorage.getItem('lc_region') || 'br'; } catch { return 'br'; } })() };
@@ -404,14 +428,15 @@ const FLAGS = {
 const REGIONS = [['br', 'Brasil'], ['us', 'Estados Unidos'], ['eu', 'Europa'], ['all', 'Todas as regiões']];
 let rows = [];
 let meta = new Map();   // game_key -> { m: metascore, w: desejos }
-let dlcLoaded = false;
-let dlcRequest = null;
+let catalogReady = false;
+let covers = new Map();
 let groups = [];
 let ranks = new Map();
 const official = () => ['featured', 'best'].includes(state.tab);
 const dealsTab = () => ['deals', 'wanted', 'featured', 'best'].includes(state.tab);
 const current = r => !r.expires_at || (r._end ??= Date.parse(r.expires_at)) > Date.now();
 let runs = [];
+let catalogError = false;
 let runsBySource = {};
 let hiddenByRegion = 0;
 
@@ -445,7 +470,7 @@ const storeInfo = s => STORES[s] || { label: s, color: '#666' };
 function storeLogo(s) {
   const st = storeInfo(s);
   if (!st.logo) return `<span class="sw" style="background:${st.color}"></span>${esc(st.label)}`;
-  const img = `<img class="slogo ${st.wordmark ? 'wm' : ''}" src="${st.logo}" alt="${esc(st.label)}" title="${esc(st.label)}">`;
+  const img = `<img class="slogo ${st.mark ? 'mark' : st.wordmark ? 'wm' : ''}" src="${st.logo}" alt="${esc(st.label)}" title="${esc(st.label)}">`;
   return st.named ? `<span class="slogo-box">${img}</span>` : `<span class="slogo-box">${img}<span>${esc(st.label)}</span></span>`;
 }
 
@@ -483,99 +508,105 @@ function giftRegion(r) {
   return (r._gr = k);
 }
 
-// ---------- capas (CDN gratuito reduz e converte para WebP; se falhar usa a original) ----------
-const IMG_CDN = true;
+// ---------- capas ----------
 function imgUrl(url, w) {
-  if (!url || !IMG_CDN) return url;
-  return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${w}&h=${Math.round(w * 9 / 16)}&fit=cover&a=attention&output=webp&q=72`;
+  return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${w}&output=webp&q=85`;
+}
+function imgReady(el) {
+  const thumb = el.parentElement;
+  if (Math.abs(el.naturalWidth / el.naturalHeight - 2/3) > .05 || thumb.closest('.sheet')) {
+    thumb.style.setProperty('--art', 'url(' + JSON.stringify(el.src) + ')');
+    thumb.classList.add('framed');
+  }
+  thumb.classList.add('ok');
 }
 function imgErr(el) {
-  const orig = el.getAttribute('data-orig');
-  if (orig) { el.removeAttribute('data-orig'); el.src = orig; return; }
+  for (const key of ['orig','fallback']) {
+    const url = el.dataset[key];
+    if (url) { delete el.dataset[key]; el.src = url; return; }
+  }
   el.parentNode.classList.add('err');
   el.remove();
 }
 function thumbHTML(r, extra = '', { w = 400, eager = false } = {}) {
+  const url = LCCatalog.image(r, covers);
+  const fallback = r.image_url !== url ? r.image_url : '';
   const ph = `<div class="ph" style="background:linear-gradient(135deg,hsl(${hue(r.title)} 45% 28%),hsl(${(hue(r.title) + 40) % 360} 50% 18%))">${esc(initials(r.title))}</div>`;
-  const img = r.image_url
-    ? `<img src="${esc(imgUrl(r.image_url, w))}" data-orig="${esc(r.image_url)}" alt="" ${eager ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" onload="this.parentNode.classList.add('ok')" onerror="imgErr(this)">`
+  const img = url
+    ? `<img src="${esc(imgUrl(url, w))}" data-orig="${esc(url)}" data-fallback="${esc(fallback)}" alt="${esc(r.title)}" ${eager ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" onload="imgReady(this)" onerror="imgErr(this)">`
     : '';
-  return `<div class="thumb ${r.image_url ? '' : 'noimg'}">${ph}${img}${extra}</div>`;
+  return `<div class="thumb ${url ? '' : 'noimg'}">${ph}${img}${extra}</div>`;
 }
 
 // ---------- dados ----------
-let sb = null;
-async function fetchAll(table, cols, filter = q => q, order = 'id') {
-  const { count, error } = await filter(sb.from(table).select(order, { count: 'exact', head: true }));
-  if (error) throw error;
-  const pages = Math.ceil((count || 0) / 1000);
-  const parts = new Array(pages);
-  let next = 0;
-  async function worker() {
-    while (next < pages) {
-      const p = next++;
-      const { data, error: e } = await filter(sb.from(table).select(cols)).order(order).range(p * 1000, p * 1000 + 999);
-      if (e) throw e;
-      parts[p] = data;
-    }
+let generation = 0;
+function showCatalog(deals, complete) {
+  rows = deals.filter(r => current(r) && !(r.store === 'nuuvem' && r.category === 'gift_card' && runsBySource.nuuvem_gift?.ok === false));
+  covers = LCCatalog.covers(rows);
+  meta = new Map();
+  for (const r of rows) if (r.m != null || r.w) meta.set(r.game_key, {m: r.m, w: r.w});
+  catalogReady = complete;
+  $('grid').setAttribute('aria-busy', String(!complete));
+  apply(false);
+  if ($('sheet').dataset.row && $('modal').classList.contains('open')) {
+    const r = rows.find(x => x.id === $('sheet').dataset.row);
+    if (r) openDetails(groupKey(r));
+    else $('modal').classList.remove('open');
   }
-  await Promise.all(Array.from({ length: Math.min(6, pages) }, worker));
-  return parts.flat();
 }
-const COLS = 'id,game_key,title,store,platform,category,original_price,discount_price,discount_pct,currency,history_low,own_low,is_lowest_ever,image_url,deal_url,expires_at,first_seen_at';
-
 async function loadData() {
-  if (!SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.includes('COLE_SUA')) {
-    $('summary').textContent = 'Falta colar a chave anon do Supabase no arquivo config.js.';
+  if (!CFG.supabaseUrl || !SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.includes('COLE_SUA')) {
+    $('summary').textContent = 'Falta configurar o Supabase em config.js.';
     return;
   }
+  const version = ++generation;
+  catalogError = false;
+  if (!rows.length) {
+    const cached = load('lc_preview_v1', null);
+    if (cached?.time > Date.now() - 15 * 60000 && Array.isArray(cached.rows)) {
+      showCatalog(cached.rows, false);
+    } else {
+      LCCatalog.read('rpc/lc_catalog_page', {preview:true}).then(page => {
+        if (version === generation && !catalogReady && page.length) showCatalog(page.map(LCCatalog.unpack), false);
+      }).catch(() => {}); // A leitura completa é independente da prévia.
+    }
+  }
   try {
-    if (!sb) sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
-    const [deals, r, info] = await Promise.all([
-      fetchAll('deals', COLS, q => q.or('category.neq.dlc,store.eq.nintendo')),
-      sb.from('sync_runs').select('*'),
-      fetchAll('game_meta', 'game_key,metascore,waitlisted', q => q.or('metascore.not.is.null,waitlisted.gt.0'), 'game_key')
-        .catch(e => { console.warn('Notas indisponíveis', e); return []; }),
-    ]);
-    if (r.error) throw r.error;
-    // A consulta de gift cards da Nuuvem pode estar indisponível no Actions.
-    // Não anuncie preços antigos como atuais.
-    const noCards = r.data?.some(unavailable);
-    rows = deals.filter(row => current(row) && !(noCards && row.store === 'nuuvem' && row.category === 'gift_card'));
-    meta = new Map(info.map(x => [x.game_key, { m: x.metascore, w: x.waitlisted }]));
-    ranks = LCRanking.lists(r.data?.find(x => x.source === 'nintendo_lists')?.message);
-    runs = (r.data || []).filter(x => x.source !== 'nintendo_lists');
+    const status = await LCCatalog.read('sync_runs');
+    const deals = await LCCatalog.all(status);
+    if (version !== generation) return;
+    if (!deals.length) throw new Error('Catálogo vazio');
+    ranks = LCRanking.lists(status.find(x => x.source === 'nintendo_lists')?.message);
+    runs = status.filter(x => x.source !== 'nintendo_lists');
     runsBySource = Object.fromEntries(runs.map(x => [x.source, x]));
-    dlcLoaded = false;
-    if (state.dlc || ['wishlist','collection'].includes(state.tab)) await loadDlc();
+    showCatalog(deals, true);
+    if (state.tab === 'deals' && state.platform === 'all' && !state.q && state.sort === 'hot' && !activeFilterChips().length) {
+      persist('lc_preview_v1', { time: Date.now(), rows: groups.slice(0, PAGE).flatMap(g => g.offers) });
+    }
+    renderSettings();
+    if (refreshInfo && !refreshInfo.error) setRefreshUI(refreshInfo);
   } catch (e) {
-    $('summary').textContent = 'Erro ao ler o Supabase: ' + (e.message || e);
+    if (version !== generation) return;
+    generation++;
+    catalogError = true;
+    console.error(e);
+    $('grid').setAttribute('aria-busy', 'false');
+    if (!rows.length) $('grid').replaceChildren();
+    showRetry();
+  }
+}
+function showRetry() {
+    $('summary').textContent = 'Não foi possível atualizar o catálogo completo.';
     const retry = document.createElement('button');
     retry.className = 'link'; retry.textContent = 'Tentar novamente';
     retry.onclick = () => { retry.disabled = true; loadData(); };
     $('summary').append(retry);
-    return;
-  }
-  apply();
-  renderSettings();
-  if (refreshInfo && !refreshInfo.error) setRefreshUI(refreshInfo);
-}
-
-async function loadDlc() {
-  if (dlcLoaded || !sb) return;
-  if (dlcRequest) return dlcRequest;
-  $('summary').textContent = 'Carregando DLCs…';
-  dlcRequest = fetchAll('deals', COLS, q => q.eq('category', 'dlc').neq('store', 'nintendo'))
-    .then(list => { rows.push(...list.filter(current)); dlcLoaded = true; })
-    .catch(() => { state.dlc = false; toast('Não foi possível carregar os DLCs. Tente novamente.'); })
-    .finally(() => { dlcRequest = null; });
-  return dlcRequest;
 }
 
 // ---------- filtros ----------
-function rowPasses(r, ignore = '') {
+function rowPasses(r, ignore = '', includeDlc = state.dlc) {
   if (!current(r)) return false;
-  if (!official() && !state.dlc && r.category === 'dlc' && !['wishlist','collection'].includes(state.tab)) return false;
+  if (!official() && !includeDlc && r.category === 'dlc' && !['wishlist','collection'].includes(state.tab)) return false;
   if (ignore !== 'platform' && state.platform !== 'all' && platformOf(r) !== state.platform) return false;
   if (ignore !== 'platform' && ignore !== 'store' && state.store !== 'all' && r.store !== state.store) return false;
   if (!['free','wishlist','collection'].includes(state.tab) && state.maxPrice !== '' && Number(r.discount_price) > Number(state.maxPrice)) return false;
@@ -611,7 +642,7 @@ function apply(resetScroll = true) {
   for (const r of rows) {
     if (!rowPasses(r)) continue;
     if (q && !(r.game_key.includes(q) || norm(r.title).includes(q))) continue;
-    const k = official() ? r.id : groupKey(r);
+    const k = official() || state.store !== 'all' ? r.id : groupKey(r);
     if (!map.has(k)) map.set(k, { key: groupKey(r), offers: [] });
     map.get(k).offers.push(r);
   }
@@ -633,7 +664,7 @@ function apply(resetScroll = true) {
   });
 
   const price = g => Number(g.best.discount_price);
-  const hot = (a, b) => b.score - a.score || a.best.title.localeCompare(b.best.title, 'pt-BR');
+  const hot = (a, b) => b.score - a.score || byTitle.compare(a.best.title, b.best.title);
   const nullsLast = (va, vb) => (va == null) - (vb == null) || (vb ?? 0) - (va ?? 0);
   const by = {
     hot: official() ? (a, b) => a.position - b.position
@@ -645,10 +676,21 @@ function apply(resetScroll = true) {
     metascore: (a, b) => nullsLast(a.mc, b.mc) || hot(a, b),
     new: (a, b) => new Date(b.best.first_seen_at) - new Date(a.best.first_seen_at),
     ending: (a, b) => (new Date(a.best.expires_at || '9999-12-31')) - (new Date(b.best.expires_at || '9999-12-31')),
-    az: (a, b) => a.best.title.localeCompare(b.best.title, 'pt-BR'),
+    az: (a, b) => byTitle.compare(a.best.title, b.best.title),
   }[state.sort] || hot;
+  // Na vitrine de cartões, mostra opções de marcas diferentes antes de
+  // repetir a mesma capa para as demais denominações da mesma marca.
+  if (state.tab === 'gift' && state.sort === 'hot') {
+    const seen = new Map();
+    groups.sort((a,b) => price(a) - price(b));
+    for (const g of groups) {
+      const key = g.best.image_url || g.key;
+      g.variant = seen.get(key) || 0;
+      seen.set(key, g.variant + 1);
+    }
+  }
   groups.sort(state.tab === 'gift'
-    ? (a, b) => (giftRegion(a.best) === 'br' ? 0 : 1) - (giftRegion(b.best) === 'br' ? 0 : 1) || by(a, b)
+    ? (a, b) => (giftRegion(a.best) === 'br' ? 0 : 1) - (giftRegion(b.best) === 'br' ? 0 : 1) || (a.variant ?? 0) - (b.variant ?? 0) || by(a, b)
     : by);
   hiddenByRegion = 0;
   if (state.tab === 'gift' && state.region !== 'all') {
@@ -672,7 +714,7 @@ function mcTag(score) {
 function cardHTML(g, i = 99) {
   const r = g.best;
   const free = r.discount_price != null && Number(r.discount_price) === 0;
-  const plats = [...new Set(g.offers.map(o => o.platform))].filter(p => p !== 'giftcard');
+  const plats = [...new Set(g.offers.map(o => o.platform))].filter(p => p !== 'giftcard' && p !== r.store);
   const target = wishlist[g.key];
   const hitTarget = target != null && Number(r.discount_price) <= Number(target);
   let badge = '';
@@ -728,12 +770,19 @@ function render() {
     note = ` · <a target="_blank" rel="noopener" href="https://www.nintendo.com/pt-br/store/${url}/">Nintendo Brasil ↗</a>`;
     if (state.tab === 'best') note += ' · inclui jogos sem desconto';
     if (runsBySource.nintendo) note += ' · ' + (runsBySource.nintendo.ok ? 'atualizado há ' + ago(runsBySource.nintendo.ran_at) : 'falha na atualização, exibindo a última lista disponível');
-  } else if (state.tab === 'wanted') note = ' · ofertas por número de desejos no IsThereAnyDeal';
+  } else if (state.tab === 'wanted') note = ' · em ordem de desejos';
   else if (state.tab === 'deals' && state.sort === 'hot') note = ' · popularidade, notas e destaque na eShop';
   if ((state.sort === 'metascore' || state.minMc) && meta.size === 0) note = ' · as notas ainda não foram coletadas';
-  if (state.tab === 'gift' && runs.some(unavailable)) note += ' · <a href="https://www.nuuvem.com/br-pt/catalog/search/gift%20card" target="_blank" rel="noopener">Consultar cartões da Nuuvem na loja ↗</a>';
+  if (state.tab === 'gift' && runs.some(unavailable)) note += ' · <a href="https://www.nuuvem.com/lp/pt/gift-cards/" target="_blank" rel="noopener">Consultar cartões da Nuuvem na loja ↗</a>';
   const more = hiddenByRegion ? `<button class="link" data-region="all">+${num(hiddenByRegion)} de outras regiões (EUA, Europa…)</button>` : '';
   $('summary').innerHTML = `<span>${num(total)} ${total === 1 ? 'item' : 'itens'}${note}</span>${chips}${more}`;
+  if (catalogError) {
+    showRetry();
+    if (!total) return grid.replaceChildren();
+  } else if (!catalogReady) {
+    $('summary').innerHTML = '<span class="loading"><i class="mdi mdi-loading mdi-spin"></i> Atualizando catálogo</span>' + chips;
+    if (!total) return placeholders();
+  }
   if (!total) {
     let msg = 'Nada encontrado com esses filtros.';
     if (official() && !ranks.size) msg = 'Aguardando a sincronização das listas da Nintendo Brasil.';
@@ -765,17 +814,20 @@ function countsBy(fn, ignore) {
 function buildPlatforms() {
   const pc = countsBy(platformOf, 'platform');
   const total = Object.values(pc).reduce((a, b) => a + b, 0);
-  let html = `<button class="pchip all ${state.platform === 'all' ? 'on' : ''}" data-platform="all">Todas<small>${num(total)}</small></button>`;
+  let html = `<button class="pchip all ${state.platform === 'all' && state.store === 'all' ? 'on' : ''}" data-platform="all">Todas<small>${num(total)}</small></button>`;
+  if (state.tab === 'gift' && runsBySource.nuuvem_gift?.ok) {
+    html += `<button class="pchip ${state.store === 'nuuvem' ? 'on' : ''}" data-cards="nuuvem" aria-pressed="${state.store === 'nuuvem'}"><img src="img/stores/nuuvem.png" alt="Nuuvem"></button>`;
+  }
   for (const [k, p] of Object.entries(PLATFORMS)) {
     if (official() && !k.startsWith('switch')) continue;
     if (!pc[k] && k !== state.platform) continue;
     const n = pc[k] || 0;
     const isPc = k === 'pc';
     const st = isPc && state.platform === 'pc' && state.store !== 'all' ? storeInfo(state.store) : null;
-    const lbl = !st ? '' : st.logo ? `<img class="cl" src="${st.logo}" alt="${esc(st.label)}">` : `<span class="lbl">${esc(st.label)}</span>`;
+    const lbl = isPc ? `<span class="lbl">${st ? esc(st.label) : 'Lojas'}</span>` : '';
     const ico = p.text || (p.img ? `<img class="picon" src="${p.img}" alt="">`
       : `${p.emblem ? `<img class="emblem" src="${p.emblem}" alt="">` : ''}<span class="mlogo" style="--m:url(${p.mask});width:${p.w}px;height:${p.h}px"></span>`);
-    html += `<button class="pchip ${state.platform === k ? 'on' : ''} ${n ? '' : 'off'}" style="--c:${p.color}" title="${esc(p.title)}" aria-label="${esc(p.title)}" ${isPc ? 'data-pcmenu="1" aria-haspopup="menu"' : `data-platform="${k}"`}>${ico}${lbl}<small>${num(n)}</small>${isPc ? '<i class="mdi mdi-chevron-down caret"></i>' : ''}</button>`;
+    html += `<button class="pchip ${state.platform === k ? 'on' : ''} ${n ? '' : 'off'}" style="--c:${p.color}" title="${esc(p.title)}" aria-label="${esc(p.title)}" ${isPc ? 'data-pcmenu="1" aria-haspopup="menu"' : `data-platform="${k}"`}>${ico}${lbl}${isPc ? '' : '<small>' + num(n) + '</small>'}${isPc ? '<i class="mdi mdi-chevron-down caret"></i>' : ''}</button>`;
   }
   $('platforms').innerHTML = html;
 }
@@ -819,12 +871,13 @@ function placePop(pop, anchor, alignRight = false) {
   let left = alignRight ? r.right - w : r.left;
   left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
   pop.style.left = `${left}px`;
+  pop.style.maxHeight = Math.max(110, innerHeight - r.bottom - 16) + 'px';
   pop.style.top = `${r.bottom + 6}px`;
 }
 function closePops() { document.querySelectorAll('.pop.open').forEach(p => p.classList.remove('open')); }
 
 function openPcMenu(anchor) {
-  const pcRows = rows.filter(r => platformOf(r) === 'pc' && rowPasses(r, 'platform'));
+  const pcRows = rows.filter(r => platformOf(r) === 'pc' && rowPasses(r, 'platform', true));
   const byStore = {}; pcRows.forEach(r => { byStore[r.store] = (byStore[r.store] || 0) + 1; });
   const pcTotal = pcRows.length;
   const items = PC_STORES.filter(s => byStore[s] || s === state.store);
@@ -855,6 +908,7 @@ function updateFiltersBadge() {
 
 // ---------- abas ----------
 function setTab(tab) {
+  if (state.platform === 'pc' && !['deals', 'wanted'].includes(tab)) state.dlc = false;
   state.tab = tab;
   $('filtersBtn').hidden = ['free','wishlist','collection'].includes(tab);
   if (official() && !state.platform.startsWith('switch')) state.platform = state.store = 'all';
@@ -862,7 +916,6 @@ function setTab(tab) {
   state.sort = $('sort').value = 'hot';
   $('sort').options[0].textContent = official() ? 'Ordem eShop' : tab === 'wanted' ? 'Mais desejados' : 'Relevância';
   for (const option of $('sort').options) option.hidden = !dealsTab() && ['lowest','metascore','discount'].includes(option.value);
-  if (['wishlist','collection'].includes(tab) && !dlcLoaded) loadDlc().then(() => apply(false));
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   showSettings(false);
   apply();
@@ -919,18 +972,18 @@ function showSettings(on) {
 }
 window.addEventListener('popstate', () => showSettings(location.hash === '#config'));
 
-const unavailable = r => r.source === 'nuuvem_gift' && !r.ok && /HTTP 403/.test(r.message);
+const unavailable = r => r.source === 'nuuvem_gift' && !r.ok;
 function statusDot(running) {
   const state = running ? 'run' : runs.some(r => !r.ok && !unavailable(r)) ? 'bad' : runs.some(unavailable) ? 'warn' : '';
   $('settingsDot').className = 'dot ' + state;
 }
 function renderSettings() {
-  const order = ['itad', 'epic_free', 'nintendo', 'playstation', 'xbox', 'nuuvem_gift', 'instant_gaming', 'loaded', 'meta'];
+  const order = [...PC_STORES, 'itad', 'epic_free', 'nintendo', 'playstation', 'xbox', 'nuuvem_gift', 'instant_gaming', 'loaded', 'meta'];
   const list = [...runs].sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source));
   $('storeStatus').innerHTML = list.length ? list.map(r => `
     <div class="srow">
       <i class="mdi ${r.ok ? 'mdi-check-circle ok' : unavailable(r) ? 'mdi-alert-outline warn' : 'mdi-alert-circle bad'}" style="font-size:20px"></i>
-      <span class="nm">${esc(SOURCE_NAMES[r.source] || r.source)}${!r.ok && r.message ? `<span class="msg">${esc(r.message)}</span>` : ''}</span>
+      <span class="nm">${esc(SOURCE_NAMES[r.source] || r.source)}${r.message && (!r.ok || r.source === 'gamesporium' && !r.message.startsWith('tempo:')) ? `<span class="msg">${esc(r.message)}</span>` : ''}</span>
       <span class="ct">${r.ok ? `${num(r.count)} itens` : unavailable(r) ? 'indisponível' : 'falhou'}${r.ok && /^tempo: \d+s$/.test(r.message || '') ? ` · ${fmtSecs(+r.message.match(/\d+/)[0])}` : ''} · há ${ago(r.ran_at)}</span>
     </div>`).join('') : '<p>Nenhuma coleta registrada ainda.</p>';
   statusDot(refreshInfo?.running);
@@ -941,7 +994,7 @@ function renderSettings() {
 
 // ---------- botão Atualizar (dispara o robô via /api/refresh da Vercel) ----------
 let refreshPoll = null; let wasRunning = false; let refreshInfo = null;
-const JOB_NAMES = SOURCE_NAMES;
+const JOB_NAMES = { ...SOURCE_NAMES, fontes: 'Selecionar lojas' };
 
 function setRefreshUI(j) {
   refreshInfo = j;
@@ -1046,10 +1099,16 @@ function toast(msg, ms = 4000) {
 
 // ---------- eventos ----------
 document.addEventListener('click', e => {
+  if (e.target.closest('[data-cards]')) {
+    state.store = state.store === 'nuuvem' ? 'all' : 'nuuvem';
+    state.platform = 'all';
+    closePops();
+    return apply();
+  }
   const pcBtn = e.target.closest('[data-pcmenu]');
   if (pcBtn) { e.stopPropagation(); const open = $('pcMenu').classList.contains('open'); closePops(); if (!open) openPcMenu(pcBtn); return; }
   const pcStore = e.target.closest('[data-pcstore]');
-  if (pcStore) { state.platform = 'pc'; state.store = pcStore.dataset.pcstore; closePops(); return apply(); }
+  if (pcStore) { state.platform = 'pc'; state.store = pcStore.dataset.pcstore; state.dlc = dealsTab(); closePops(); return apply(); }
   if (e.target.closest('#filtersBtn')) { const open = $('filtersPanel').classList.contains('open'); closePops(); if (!open) { renderFilters(); placePop($('filtersPanel'), $('filtersBtn'), true); } return; }
   const f = e.target.closest('[data-f]');
   if (f && f.tagName !== 'INPUT') {
@@ -1069,7 +1128,7 @@ document.addEventListener('click', e => {
   const clr = e.target.closest('[data-clear]');
   if (clr) {
     const k = clr.dataset.clear;
-    if (k === 'store') state.store = 'all';
+    if (k === 'store') { state.store = 'all'; state.dlc = false; }
     else if (k === 'maxPrice') state.maxPrice = '';
     else if (k === 'hideOwned') state.hideOwned = false;
     else if (k === 'dlc') state.dlc = false;
@@ -1095,12 +1154,12 @@ document.addEventListener('click', e => {
     return;
   }
   if (t.dataset.tab) return setTab(state.tab === t.dataset.tab && (t.dataset.tab === 'wishlist' || t.dataset.tab === 'collection') ? 'deals' : t.dataset.tab);
-  if (t.dataset.platform) { state.platform = t.dataset.platform; state.store = 'all'; return apply(); }
+  if (t.dataset.platform) { if (state.platform === 'pc') state.dlc = false; state.platform = t.dataset.platform; state.store = 'all'; return apply(); }
   if (t.classList.contains('card')) openDetails(t.dataset.key, t.dataset.row);
 });
 document.addEventListener('change', async e => {
   const k = e.target.dataset?.f;
-  if (k === 'dlc') { state.dlc = e.target.checked; if (state.dlc) await loadDlc(); apply(); }
+  if (k === 'dlc') { state.dlc = e.target.checked; apply(); }
   if (k === 'hideOwned') { state.hideOwned = e.target.checked; apply(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('modal').classList.remove('open'); closePops(); } });

@@ -1,0 +1,48 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../catalog.js';
+import { gamesporium } from '../lib/gamesporium.mjs';
+import { product } from '../lib/nintendo.mjs';
+
+test('a capa de outra loja exige o mesmo título, sem ambiguidade de edição', () => {
+  const game = {game_key:'batman', category:'game_deal', image_url:'banner.jpg'};
+  const art = {...game, image_url:'https://test/123/boxart.jpg?t=123'};
+  const covers = LCCatalog.covers([game, art]);
+  assert.equal(LCCatalog.image(game, covers), art.image_url);
+  for (const category of ['dlc','bundle','gift_card']) {
+    assert.equal(LCCatalog.image({...game,category}, covers), game.image_url);
+  }
+  assert.equal(LCCatalog.image({...game,game_key:'batman deluxe'}, covers), game.image_url);
+  const clash = LCCatalog.covers([art, {...art,image_url:'https://test/456/boxart.jpg'}]);
+  assert.equal(LCCatalog.image(game, clash), game.image_url);
+});
+test('capa Nintendo prioriza a arte quadrada do próprio NSUID', () => {
+  const hit = {title:'Teste', platform:'Switch', nsuid:'1234', urlKey:'teste', price:{currency:'BRL',regPrice:20,finalPrice:10},
+    productImage:{publicId:'banner'},productImageSquare:{publicId:'https://example.org/capa'}};
+  assert.equal(product(hit).image_url, 'https://example.org/capa');
+  assert.match(product({...hit,productImageSquare:null}).image_url, /\/banner$/);
+});
+test('catálogo usa cursores exclusivos e não perde o final se chegarem ofertas no meio da leitura', async () => {
+  const items = Array.from({length:4000}, (_,i)=>[String(i).padStart(4,'0')]);
+  const all = await LCCatalog.all.call({...LCCatalog,read: async (path,range)=>{
+    if (path.endsWith('cursors')) return ['4000'];
+    if (!range.after_id) return items;
+    if (range.after_id === '3999') return [['4000']];
+    return [['4001']];
+  }});
+  assert.equal(new Set(all.map(x=>x.id)).size,4002);
+});
+const card = (id, currency='BRL') => `<div class="product-card-item">
+<a class="product-title" href="/products/g${id}">Game ${id}</a><span class="product-type-labels__item--dlc"></span>
+<script data-variant-json>[{"id":${id},"title":"BR","price":150,"local_price":35,"local_discounted_price":7,"local_currency":"${currency}","discount_percent":80}]</script></div>`;
+const stock = async () => ({products:[{id:1, variants:[{title:'BR', id:1,available:true},{title:'BR',id:2,available:false}]}]});
+test('Gamesporium verifica estoque e preços locais, inclusive nas próximas páginas', async () => {
+  const read = async url => url.includes('page=2') ? card(1) : card(2)+'<link rel="next" href="/collections/discounts?page=2">';
+  const rows = await gamesporium(read,stock);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].discount_price,7);
+  assert.equal(rows[0].category,'dlc');
+  assert.equal(rows[0].deal_url,'https://gamesporium.com/products/g1?variant=1');
+  await assert.rejects(gamesporium(async()=>card(1,'EUR'),stock), /inválido/);
+  await assert.rejects(gamesporium(async()=>card(2),stock), /Nenhum/);
+});
