@@ -62,13 +62,9 @@ begin
 
   if tg_op = 'INSERT' then
     new.own_low := new.discount_price;
-    insert into public.price_history(deal_id, price) values (new.id, new.discount_price);
   else
     new.first_seen_at := old.first_seen_at;
     new.own_low := least(coalesce(old.own_low, new.discount_price), new.discount_price);
-    if new.discount_price is distinct from old.discount_price then
-      insert into public.price_history(deal_id, price) values (new.id, new.discount_price);
-    end if;
   end if;
 
   if new.history_low is not null then
@@ -87,6 +83,22 @@ end $$;
 create trigger deals_before_write
 before insert or update on public.deals
 for each row execute function public.deals_before_write();
+
+-- AFTER evita o INSERT especulativo de um UPSERT. Só registra o resultado real.
+create or replace function public.record_deal_price() returns trigger
+language plpgsql as $$
+begin
+  if new.discount_price is not null and
+     (tg_op = 'INSERT' or new.discount_price is distinct from old.discount_price) then
+    insert into public.price_history(deal_id, price) values (new.id, new.discount_price);
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists deals_after_write on public.deals;
+create trigger deals_after_write
+after insert or update on public.deals
+for each row execute function public.record_deal_price();
 
 -- Segurança: o site (chave anon) só LÊ. Quem escreve é o robô com a service_role.
 alter table public.deals enable row level security;

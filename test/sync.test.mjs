@@ -48,3 +48,44 @@ test('Nuuvem usa centavos e segue paginação interna', () => {
   assert.equal(cards[0].prices[0], 'R$ 87.50');
   assert.ok(next.endsWith('/page/2/'));
 });
+
+import '../ranking.js';
+test('relevância prioriza interesse e posições oficiais, sem premiar preço baixo', () => {
+  const ranks = LCRanking.lists(JSON.stringify({ best: ['10','12'], featured: ['12'], trend: {10: 18} }));
+  assert.deepEqual(ranks.get('nintendo:12'), { best: 2, featured: 1 });
+  const unknown = { offers: [{id:'pc:1', discount_price: 0.99}], maxOff: 99, lowest: true };
+  const score = g => LCRanking.score(g, ranks);
+  assert.ok(score({ offers: [{id:'nintendo:12'}], maxOff: 0 }) > score(unknown));
+  assert.ok(score({ ...unknown, want: 500, maxOff: 10 }) > score(unknown));
+  assert.equal(score(unknown), score({ ...unknown, offers:[{ id:'pc:1', discount_price: 100 }] }));
+  assert.equal(LCRanking.lists('inválido').size, 0);
+});
+
+import refresh from '../api/refresh.js';
+test('o botão aceita dispatch HTTP 200 ou 204 e respeita a execução em andamento', async t => {
+  const original = process.env.GITHUB_TOKEN;
+  process.env.GITHUB_TOKEN = 'test';
+  t.after(() => {
+    if (original === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = original;
+  });
+  const res = { setHeader() {}, status(n) { this.code = n; return this; }, json(obj) { return obj; } };
+  let active = false, code = 200;
+  const mock = t.mock.method(globalThis, 'fetch', async url => {
+    if (url.includes('/runs?')) return Response.json({ workflow_runs: active ? [{ id: 1, status: 'queued' }] : [] });
+    if (url.includes('/jobs?')) return Response.json({ jobs: [] });
+    return new Response(null, { status: code });
+  });
+  const req = { method: 'POST', headers: {} };
+  for (code of [200, 204]) {
+    await refresh(req, res);
+    assert.equal(res.code, 202);
+  }
+  active = true;
+  await refresh(req, res);
+  assert.equal(res.code, 409);
+  assert.equal(mock.mock.callCount(), 6);
+  await refresh({ ...req, headers: { 'sec-fetch-site': 'cross-site' } }, res);
+  assert.equal(res.code, 403);
+  assert.equal(mock.mock.callCount(), 6);
+});

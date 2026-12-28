@@ -326,8 +326,7 @@ async function collectXboxApi() {
     let skip = 0;
     for (let p = 0; p < 30; p++) {
       const url = `https://reco-public.rec.mp.microsoft.com/channels/Reco/V8.0/Lists/Computed/Deal?Market=BR&Language=pt&ItemTypes=${type}&deviceFamily=Windows.Xbox&count=200&skipitems=${skip}`;
-      let j;
-      try { j = await fetchJson(url); } catch (e) { console.warn(`   xbox ${type}:`, e.message); break; }
+      const j = await fetchJson(url);
       const items = j?.Items || [];
       items.forEach(i => i.Id && ids.add(i.Id));
       const total = j?.PagingInfo?.TotalItems ?? 0;
@@ -341,8 +340,8 @@ async function collectXboxApi() {
   const rows = [];
   for (const group of chunk([...ids], 20)) {
     const url = `https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=${group.join(',')}&market=BR&languages=pt-br&MS-CV=DGU1mcuYo0WMMp+F.1`;
-    let j;
-    try { j = await fetchJson(url); } catch (e) { console.warn('   lote xbox falhou:', e.message); continue; }
+    const j = await fetchJson(url);
+    if (!Array.isArray(j?.Products)) throw new Error('Lote inválido da loja Xbox');
     for (const p of j?.Products || []) {
       const lp = p.LocalizedProperties?.[0] || {};
       let best = null;
@@ -557,6 +556,7 @@ function psRowsFrom(json, seen) {
     const base = parseMoney(pr.basePrice);
     const sale = parseMoney(pr.discountedPrice);
     if (base == null || sale == null || !(sale < base)) return;
+    const end = pr.endTime && new Date(/^\d+$/.test(String(pr.endTime)) ? Number(pr.endTime) : pr.endTime);
     seen.add(o.id);
     const media = o.media || [];
     const img = (media.find(m => m.role === 'BACKGROUND') || media.find(m => m.role === 'GAMEHUB_COVER_ART') || media.find(m => m.role === 'MASTER') || media.find(m => m.type === 'IMAGE'))?.url;
@@ -570,7 +570,7 @@ function psRowsFrom(json, seen) {
       discount_price: sale,
       image_url: img ? `${img}?w=480` : null,
       deal_url: `https://store.playstation.com/pt-br/product/${o.id}`,
-      expires_at: pr.endTime ? new Date(Number(pr.endTime)).toISOString() : null,
+      expires_at: end && Number.isFinite(end.getTime()) ? end.toISOString() : null,
       currency: 'BRL',
     }));
   });
@@ -1094,6 +1094,7 @@ async function save(source, result) {
 async function main() {
   console.log(`=== LC Deals — início ${RUN_STARTED} ===`);
   const summary = [];
+  const unavailable = new Set();
   for (const s of SOURCES) {
     if (ONLY.length && !ONLY.includes(s.name)) continue;
     console.log(`\n-> ${s.label}`);
@@ -1107,6 +1108,12 @@ async function main() {
     } catch (e) {
       ok = false;
       message = String(e?.message || e).slice(0, 400);
+      if (s.name === 'nuuvem_gift' && e?.status === 403) {
+        // A indisponibilidade de cartões não invalida os preços dos jogos.
+        unavailable.add(s.name);
+        message = 'A Nuuvem recusou a consulta de cartões (HTTP 403). Veja os valores na loja.';
+        console.warn('::warning title=Gift cards Nuuvem::' + message);
+      }
       if (ITAD_KEY) message = message.replaceAll(ITAD_KEY, '[oculto]');
     }
     const secs = Math.round((Date.now() - t0) / 1000);
@@ -1117,13 +1124,14 @@ async function main() {
     if (status.error) {
       console.error('Falha ao gravar status:', status.error.message);
       summary.at(-1).ok = false;
+      unavailable.delete(s.name);
     }
   }
   if (browser) await browser.close();
 
   console.log('\n=== RESUMO ===');
   for (const r of summary) console.log(`${r.ok ? '✔' : '✘'} ${r.source.padEnd(15)} ${String(r.count).padStart(6)}  ${r.message || ''}`);
-  process.exit(!summary.length || summary.some(r => !r.ok) ? 1 : 0);
+  process.exit(!summary.length || summary.some(r => !r.ok && !unavailable.has(r.source)) ? 1 : 0);
 }
 
 main().catch(e => { console.error(e); process.exit(1); });
