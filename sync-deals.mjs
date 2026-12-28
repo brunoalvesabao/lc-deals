@@ -157,7 +157,15 @@ function withTimeout(promise, ms, label) {
 // ---------------------------------------------------------------------
 // 1) Catálogos de PC. Cada loja publica seu próprio resultado.
 async function collectShop(store) {
-  if (store.key === 'gamesporium') return (await gamesporium()).map(row => baseRow('gamesporium', row));
+  let note = null;
+  if (store.key === 'gamesporium') {
+    try {
+      return { rows: (await gamesporium()).map(row => baseRow('gamesporium', row)), note: 'Vitrine oficial BR' };
+    } catch (e) {
+      console.warn('Gamesporium: ' + e.message + '. Consultando o catálogo regional alternativo.');
+      note = 'IsThereAnyDeal BR · vitrine direta indisponível' + (e.status ? ' (HTTP ' + e.status + ')' : '');
+    }
+  }
   if (!ITAD_KEY) throw new Error('Falta o secret ITAD_API_KEY');
   const rows = [];
   const getPage = async (id, offset) => {
@@ -189,7 +197,7 @@ async function collectShop(store) {
       expires_at: d.expiry,
     }));
   }
-  return rows;
+  return note ? {rows, note} : rows;
 }
 
 async function collectExtras() {
@@ -1088,6 +1096,7 @@ async function main() {
     try {
       const result = await withTimeout(s.fn(), s.timeout, s.label);
       count = s.custom ? result : await save(s, result);
+      if (result.note) message = result.note;
       ok = count > 0;
       if (!ok) message = 'nenhuma oferta encontrada (veja os arquivos de debug)';
     } catch (e) {
@@ -1096,7 +1105,7 @@ async function main() {
       if (ITAD_KEY) message = message.replaceAll(ITAD_KEY, '[oculto]');
     }
     const secs = Math.round((Date.now() - t0) / 1000);
-    if (ok) message = `tempo: ${secs}s`;
+    if (ok && !message) message = `tempo: ${secs}s`;
     console.log(ok ? `   OK: ${count} ofertas salvas em ${secs}s` : `   FALHOU (${secs}s): ${message}`);
     summary.push({ source: s.name, ok, count, message, ran_at: new Date().toISOString() });
     const status = await supabase.from('sync_runs').upsert(summary.at(-1), { onConflict: 'source' });
