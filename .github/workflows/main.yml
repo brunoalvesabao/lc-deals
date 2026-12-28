@@ -60,7 +60,7 @@ jobs:
           ITAD_API_KEY: ${{ secrets.ITAD_API_KEY }}
           ALGOLIA_KEY: ${{ secrets.ALGOLIA_KEY }}
           ONLY_SOURCES: ${{ matrix.source }}
-        run: node sync-deals.mjs
+        run: node check-stores.mjs
 
       - name: Guardar prints/HTML se a loja falhar
         if: always() && steps.check.outputs.run == 'yes'
