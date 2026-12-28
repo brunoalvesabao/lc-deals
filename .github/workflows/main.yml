@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: lc-deals-sync
+  group: lc-deals-verificar-fontes
   cancel-in-progress: false
 
 jobs:
@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [itad, epic_free, xbox, nintendo, playstation, nuuvem_gift, instant_gaming, loaded, meta]
+        source: [itad]
     name: ${{ matrix.source }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -55,10 +55,7 @@ jobs:
       - name: Rodar coletor
         if: steps.check.outputs.run == 'yes'
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           ITAD_API_KEY: ${{ secrets.ITAD_API_KEY }}
-          ALGOLIA_KEY: ${{ secrets.ALGOLIA_KEY }}
           ONLY_SOURCES: ${{ matrix.source }}
         run: node check-stores.mjs
 
