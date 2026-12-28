@@ -2,12 +2,12 @@
 // LC Deals — coletor de ofertas (roda no GitHub Actions)
 //
 // Estratégia: buscar nas FONTES ORIGINAIS, não nos agregadores.
-//   PC (Steam, Epic, Nuuvem, Humble) -> API do IsThereAnyDeal (preço em R$ + menor histórico)
+//   PC (10 lojas regionais)         -> API do IsThereAnyDeal (preço em R$ + menor histórico)
 //   Jogos grátis                     -> Epic (oficial) + brindes do IsThereAnyDeal
 //   Xbox                             -> API pública da Microsoft Store (mercado BR)
 //   Nintendo                         -> busca da Nintendo (Algolia) + API oficial de preços BR
 //   PlayStation                      -> PS Store BR (a mesma API que o site deles usa)
-//   Gift cards                       -> Nuuvem e Instant Gaming (navegador invisível)
+//   Gift cards                       -> vitrine da Nuuvem e Instant Gaming
 //
 // NTDeals/XBDeals/PSDeals NÃO são usados: eles só repetem os preços das lojas
 // oficiais e bloqueiam robôs (Cloudflare). Buscando direto na fonte não há bloqueio.
@@ -203,7 +203,6 @@ async function collectExtras() {
         const prices = (b.tiers || []).map(t => t.price).filter(Boolean);
         const cheapest = prices.sort((x, y) => x.amount - y.amount)[0];
         const conv = cheapest ? await toBRL(cheapest.amount, cheapest.currency) : { value: null, currency: 'BRL' };
-        const firstGame = b.tiers?.flatMap(t => t.games || [])[0];
         rows.push(baseRow('itad', {
           id: `humble:bundle-${b.id}`,
           title: b.title,
@@ -214,7 +213,7 @@ async function collectExtras() {
           discount_price: conv.value,
           discount_pct: 0,
           currency: conv.currency,
-          image_url: artwork(firstGame?.assets),
+          image_url: artwork(b.assets),
           deal_url: b.url,
           expires_at: b.expiry,
         }));
@@ -270,7 +269,9 @@ async function collectEpicFree() {
     if (!freeNow && !freeSoon) continue;
     const offer = freeNow || freeSoon;
     const slug = g.catalogNs?.mappings?.[0]?.pageSlug || g.offerMappings?.[0]?.pageSlug || g.productSlug || g.urlSlug;
-    const img = (g.keyImages || []).find(i => i.type === 'OfferImageWide')
+    const img = (g.keyImages || []).find(i => i.type === 'OfferImageTall')
+      || (g.keyImages || []).find(i => i.type === 'DieselStoreFrontTall')
+      || (g.keyImages || []).find(i => i.type === 'OfferImageWide')
       || (g.keyImages || []).find(i => i.type === 'DieselStoreFrontWide')
       || (g.keyImages || []).find(i => i.type === 'Thumbnail')
       || (g.keyImages || [])[0];
@@ -331,7 +332,7 @@ async function collectXboxApi() {
       }
       if (!best) continue;
       const imgs = lp.Images || [];
-      const pick = ['TitledHeroArt', 'SuperHeroArt', 'BrandedKeyArt', 'Poster', 'BoxArt']
+      const pick = ['Poster', 'BoxArt', 'BrandedKeyArt', 'TitledHeroArt', 'SuperHeroArt']
         .map(k => imgs.find(i => i.ImagePurpose === k)).find(Boolean);
       const img = pick?.Uri ? `${pick.Uri.startsWith('//') ? 'https:' : ''}${pick.Uri}?w=480` : null;
       const isAddon = p.ProductType === 'Durable';
@@ -368,7 +369,7 @@ function xboxRowsFrom(json, seen) {
     if (!(list >= 0) || !(msrp > 0) || !(list < msrp)) return;
     seen.add(id);
     const im = o.images || o.Images || {};
-    const pick = im.superHeroArt || im.titledHeroArt || im.boxArt || im.poster || im.SuperHeroArt || im.BoxArt;
+    const pick = im.poster || im.Poster || im.boxArt || im.BoxArt || im.titledHeroArt || im.superHeroArt || im.SuperHeroArt;
     let img = typeof pick === 'string' ? pick : pick?.url || pick?.Uri || null;
     if (img && img.startsWith('//')) img = `https:${img}`;
     rows.push(baseRow('xbox', {
@@ -533,7 +534,7 @@ function psRowsFrom(json, seen) {
     const end = pr.endTime && new Date(/^\d+$/.test(String(pr.endTime)) ? Number(pr.endTime) : pr.endTime);
     seen.add(o.id);
     const media = o.media || [];
-    const img = (media.find(m => m.role === 'BACKGROUND') || media.find(m => m.role === 'GAMEHUB_COVER_ART') || media.find(m => m.role === 'MASTER') || media.find(m => m.type === 'IMAGE'))?.url;
+    const img = (media.find(m => m.role === 'GAMEHUB_COVER_ART') || media.find(m => m.role === 'MASTER') || media.find(m => m.role === 'BACKGROUND') || media.find(m => m.type === 'IMAGE'))?.url;
     rows.push(baseRow('playstation', {
       id: `playstation:${o.id}`,
       title: o.name,
@@ -1075,9 +1076,8 @@ async function save(task, result) {
 async function main() {
   console.log(`=== LC Deals — início ${RUN_STARTED} ===`);
   const summary = [];
-  const unavailable = new Set();
   for (const s of SOURCES) {
-    if (ONLY.length && !ONLY.includes(s.name)) continue;
+    if (ONLY.length && !ONLY.includes(s.name) && !(s.pc && ONLY.includes('itad') && !process.env.LC_MATRIX)) continue;
     console.log(`\n-> ${s.label}`);
     let ok = false; let count = 0; let message = null;
     const t0 = Date.now();
@@ -1089,12 +1089,6 @@ async function main() {
     } catch (e) {
       ok = false;
       message = String(e?.message || e).slice(0, 400);
-      if (s.name === 'nuuvem_gift' && e?.status === 403) {
-        // A indisponibilidade de cartões não invalida os preços dos jogos.
-        unavailable.add(s.name);
-        message = 'A Nuuvem recusou a consulta de cartões (HTTP 403). Veja os valores na loja.';
-        console.warn('::warning title=Gift cards Nuuvem::' + message);
-      }
       if (ITAD_KEY) message = message.replaceAll(ITAD_KEY, '[oculto]');
     }
     const secs = Math.round((Date.now() - t0) / 1000);
@@ -1105,14 +1099,13 @@ async function main() {
     if (status.error) {
       console.error('Falha ao gravar status:', status.error.message);
       summary.at(-1).ok = false;
-      unavailable.delete(s.name);
     }
   }
   if (browser) await browser.close();
 
   console.log('\n=== RESUMO ===');
   for (const r of summary) console.log(`${r.ok ? '✔' : '✘'} ${r.source.padEnd(15)} ${String(r.count).padStart(6)}  ${r.message || ''}`);
-  process.exit(!summary.length || summary.some(r => !r.ok && !unavailable.has(r.source)) ? 1 : 0);
+  process.exit(!summary.length || summary.some(r => !r.ok) ? 1 : 0);
 }
 
 main().catch(e => { console.error(e); process.exit(1); });
