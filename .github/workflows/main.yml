@@ -2,13 +2,20 @@ name: Sincronizar Ofertas
 
 on:
   schedule:
-    - cron: '0 3,9,15,21 * * *'   # 00h, 06h, 12h e 18h de Brasília (o GitHub usa UTC = Brasília + 3h)
+    - cron: '17 3,9,15,21 * * *'   # 00h17, 06h17, 12h17 e 18h17 de Brasília (o GitHub usa UTC = Brasília + 3h)
   workflow_dispatch:
     inputs:
       only_sources:
         description: 'Rodar só algumas fontes (ex: xbox,nintendo). Vazio = todas'
         required: false
         default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lc-deals-sync
+  cancel-in-progress: false
 
 jobs:
   sync:
@@ -23,24 +30,26 @@ jobs:
     steps:
       - name: Pular se não foi pedida
         id: check
+        env:
+          ONLY: ${{ inputs.only_sources }}
         run: |
-          ONLY="${{ github.event.inputs.only_sources }}"
-          if [ -z "$ONLY" ] || echo ",$ONLY," | grep -q ",${{ matrix.source }},"; then echo "run=yes" >> $GITHUB_OUTPUT; else echo "run=no" >> $GITHUB_OUTPUT; fi
+          ONLY="${ONLY// /}"
+          if [ -z "$ONLY" ] || echo ",$ONLY," | grep -Fq ",${{ matrix.source }},"; then echo "run=yes" >> $GITHUB_OUTPUT; else echo "run=no" >> $GITHUB_OUTPUT; fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         if: steps.check.outputs.run == 'yes'
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         if: steps.check.outputs.run == 'yes'
         with:
           node-version: 22
 
       - name: Instalar dependências
         if: steps.check.outputs.run == 'yes'
-        run: npm install --no-audit --no-fund
+        run: npm ci --no-audit --no-fund
 
       - name: Instalar navegador
-        if: steps.check.outputs.run == 'yes' && matrix.source != 'itad' && matrix.source != 'epic_free' && matrix.source != 'meta'
+        if: steps.check.outputs.run == 'yes' && matrix.source != 'itad' && matrix.source != 'epic_free' && matrix.source != 'meta' && matrix.source != 'nintendo' && matrix.source != 'nuuvem_gift'
         run: npx playwright install --with-deps chromium
 
       - name: Rodar coletor
@@ -49,12 +58,13 @@ jobs:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           ITAD_API_KEY: ${{ secrets.ITAD_API_KEY }}
+          ALGOLIA_KEY: ${{ secrets.ALGOLIA_KEY }}
           ONLY_SOURCES: ${{ matrix.source }}
         run: node sync-deals.mjs
 
       - name: Guardar prints/HTML se a loja falhar
         if: always() && steps.check.outputs.run == 'yes'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: debug-${{ matrix.source }}
           path: debug/

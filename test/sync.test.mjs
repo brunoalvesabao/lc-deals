@@ -1,0 +1,50 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { catalog, parseGrid, product } from '../lib/nintendo.mjs';
+import { diffSnapshot } from '../lib/snapshot.mjs';
+import { parseListing } from '../lib/nuuvem.mjs';
+
+const game = { nsuid: '70010000000964', title: 'Teste', platform: 'Nintendo Switch 2', urlKey: 'teste-switch-2',
+  price: { regPrice: 100, finalPrice: 10 }, eshopDetails: { currency: 'BRL' } };
+const price = { sales_status: 'onsale', regular_price: { raw_value: '100', currency: 'BRL' }, discount_price: { raw_value: '27.99', currency: 'BRL' } };
+
+test('preço oficial prevalece e a edição completa fica na lista de jogos', () => {
+  const row = product({ ...game, dlcType: 'ROM Bundle' }, price);
+  assert.equal(row.discount_price, 27.99);
+  assert.equal(row.platform, 'switch2');
+  assert.equal(row.category, 'game_deal');
+  assert.equal(product({ ...game, dlcType: 'Individual' }, price).category, 'dlc');
+  assert.equal(product(game, { ...price, discount_price: null }), null);
+  assert.equal(product(game, { ...price, discount_price: null }, true).category, 'bestseller');
+  assert.equal(product(game, { ...price, discount_price: { ...price.discount_price, currency: 'USD' } }), null);
+  assert.equal(product(game, { ...price, discount_price: { ...price.discount_price, end_datetime: '2020-01-01' } }), null);
+});
+test('divide inclusive 1.360 jogos com o mesmo preço sem perder IDs', async () => {
+  const all = Array.from({length: 1360}, (_, i) => ({ nsuid: String(i+1), price: { finalPrice: 11.99, regPrice: i%2 ? 20 : 30 } }));
+  const items = await catalog(async filters => {
+    const rows = all.filter(h => filters.every(filter => {
+      const [field, op, n] = filter.slice(6).split(' ');
+      return op === '>=' ? h.price[field] >= +n : h.price[field] < +n;
+    }));
+    return { hits: rows.slice(0, 1000), nbHits: rows.length };
+  });
+  assert.equal(items.size, all.length);
+});
+test('rejeita dados incompletos', async () => {
+  assert.throws(() => parseGrid('<body>erro</body>'));
+  await assert.rejects(catalog(async () => ({ hits: [], nbHits: 42 })));
+});
+test('preserva o histórico e bloqueia limpeza em massa com dados parciais', () => {
+  const row = product(game, price);
+  assert.equal(diffSnapshot([row], [{ ...row, last_seen_at: 'novo' }]).changed.length, 0);
+  assert.equal(diffSnapshot([row], [{ ...row, discount_price: 2 }]).changed.length, 1);
+  assert.throws(() => diffSnapshot([row], []));
+  assert.throws(() => diffSnapshot(Array.from({ length: 100 }, (_, id) => ({ ...row, id })), [row]));
+});
+test('Nuuvem usa centavos e segue paginação interna', () => {
+  const { cards, next } = parseListing(`<div class="products-items"><a href="/br-pt/item/teste" title="Gift Card R$ 100">
+    <article class="game-card product__available"><div class="product-price" data-price='{"v":8750}'>R$ 87,50</div></article></a>
+    </div><a rel="next" href="/br-pt/catalog/page/2/"></a>`);
+  assert.equal(cards[0].prices[0], 'R$ 87.50');
+  assert.ok(next.endsWith('/page/2/'));
+});
