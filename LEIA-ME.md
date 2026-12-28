@@ -6,7 +6,10 @@
 - O coletor parte da busca pública brasileira `store_game_pt_br`. Divide resultados por preço promocional e, em caso de empate, pelo preço original. A estratégia de consulta e os sinais de popularidade foram inspirados no [RK Deals](https://github.com/rk-fox/rkdeals). Para atualizar a chave de pesquisa pública, configure o secret opcional `ALGOLIA_KEY`.
 - Os preços são conferidos na API da eShop para BR em lotes de 50. Se um produto não vier em um lote válido, usa o valor BRL disponível na vitrine. Lotes vazios, listagens truncadas e falhas HTTP interrompem a atualização da Nintendo antes da limpeza. A linha `nintendo_lists` em `sync_runs` guarda as posições em JSON separadamente do resultado da coleta.
 - **Relevância** considera popularidade no IsThereAnyDeal e na Nintendo, notas e, com peso menor, desconto e histórico. **Mais caçados** ordena as ofertas pelo número de pessoas que desejam o título no IsThereAnyDeal. Não mede cliques do LC Deals.
-- Em caso de HTTP 403 nos cartões da Nuuvem, a fonte permanece com `ok=false`, o GitHub registra um aviso e o site mostra o link da loja. Essa indisponibilidade não afeta os preços de jogos da Nuuvem obtidos pelo ITAD.
+- **Lojas** abre o filtro de PC. Cada loja selecionada inclui os DLCs por padrão e mostra seus produtos separadamente. É possível remover **Com DLCs** para ver apenas os jogos. **Grátis**, **Gift cards** e **Bundles** têm abas próprias.
+- Steam, Epic, Nuuvem, Humble, GameBillet, Playsum, Green Man Gaming, GamersGate e Fanatical usam a [API do IsThereAnyDeal](https://isthereanydeal.com/) para o Brasil até a última página. A Gamesporium combina o estoque e os preços locais da variante BR em sua vitrine. Se ela não responder, a coleta usa o catálogo regional do IsThereAnyDeal e registra a origem nas configurações. Preços exclusivos de assinatura, cupons, diferenças entre versões, estoque e atualizações entre coletas podem divergir da loja.
+- **Gift cards → Nuuvem** lê a [vitrine de cartões](https://www.nuuvem.com/lp/pt/gift-cards/) e cada uma das opções publicadas. A página e o SKU identificam o cartão. O link abre a loja sem adicionar nada ao carrinho. Os preços são os valores publicados para cada opção, antes de cupons ou cashback.
+- O site consulta uma prévia de jogos populares enquanto carrega o catálogo por cursor. Usa uma cópia local compactada das páginas públicas, invalidada quando a execução muda. **Capas** usam o formato 2:3 e preservam a arte inteira. Cartões, pacotes e DLCs não herdam a imagem do jogo base.
 - A gravação compara as ofertas com o banco e pula linhas idênticas. Assim, `last_seen_at` registra a última gravação, e `sync_runs.ran_at` indica a última tentativa da fonte. Em instalações antigas, aplique `supabase/migration-003.sql` para registrar mudanças de preço só após a gravação efetiva. Essa migração preserva o histórico anterior.
 
 ## Testes
@@ -16,10 +19,10 @@ Com Node 22 atualizado ou superior, execute `npm ci` e `npm test`. Os testes usa
 ## Passo a passo (uma vez só)
 
 1. **Chave grátis do IsThereAnyDeal**: entre em https://isthereanydeal.com/apps/my/ , crie uma conta, clique em *Register app* (nome: LC Deals) e copie a **API Key**. Confirme o e-mail para ter limite maior.
-2. **Supabase**. Somente em um banco vazio, rode `supabase/schema.sql` e depois `supabase/migration-002.sql`. Nunca repita o schema inicial em produção, pois ele apaga as tabelas.
+2. **Supabase**. Somente em um banco vazio, rode `supabase/schema.sql` e depois `supabase/migration-002.sql` e `supabase/migration-004.sql`. Em bancos existentes com as migrações anteriores, basta aplicar a 004 antes de publicar a interface. Ela cria duas funções de leitura com as permissões de quem consulta. Nunca repita o schema inicial em produção, pois ele apaga as tabelas.
 3. **GitHub Actions**. Configure os secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `ITAD_API_KEY`.
 4. Em `config.js` coloque a URL e a chave pública (anon) do Supabase. Publique o repositório completo na Vercel. Não coloque a chave de serviço no site.
-5. **Actions → Sincronizar Ofertas → Run workflow**. A primeira execução leva uns 10–15 minutos.
+5. **Actions → Sincronizar Ofertas → Run workflow**. As lojas executam em paralelo. A Steam pode levar mais tempo durante promoções sazonais.
 
 ## Como ler o resultado
 
@@ -28,13 +31,11 @@ Com Node 22 atualizado ou superior, execute `npm ci` e `npm test`. Os testes usa
 - Se uma loja falhar, abra a execução no Actions, desça até **Artifacts** e baixe `debug-<fonte>`: tem o print e o HTML da página que o navegador invisível viu.
 - Para testar uma loja só: *Run workflow* → campo "Rodar só algumas fontes" → por exemplo `xbox,nintendo`.
 
-Fontes: `itad` (PC), `epic_free`, `xbox`, `nintendo`, `playstation`, `nuuvem_gift`, `instant_gaming`, `loaded` e `meta`.
+O atalho `itad` seleciona todas as lojas de PC do agregador, incluindo brindes e bundles. Também é possível informar `steam`, `epic`, `nuuvem`, `humble`, `gamebillet`, `playsum`, `greenmangaming`, `gamersgate`, `gamesporium` e `fanatical` individualmente. As demais fontes são `epic_free`, `xbox`, `nintendo`, `playstation`, `nuuvem_gift`, `instant_gaming`, `loaded` e `meta`.
 
-## Limites do plano grátis
+## Uso de recursos
 
-- **GitHub Actions**: repositório público = minutos ilimitados. Se o repositório for privado, cada execução gasta ~10–15 min; 4×/dia ≈ 1.500 min/mês (o limite é 2.000). Se ficar apertado, troque o cron para `17 */8 * * *` (3×/dia).
-- **Supabase**: 500 MB. Com ~20–30 mil ofertas o banco fica em torno de 30–60 MB, mais o histórico de preços crescendo devagar.
-- **IsThereAnyDeal**: uso pessoal permitido; o coletor fica bem abaixo do limite de 1.000 chamadas a cada 5 minutos. Os links de PC passam pelo ITAD (exigência deles: não alterar os links).
+Confira a cota de minutos do GitHub Actions e o uso de banco e tráfego no Supabase. A quantidade de ofertas varia muito durante promoções sazonais. O histórico grava novas linhas somente quando o preço muda. Preserve os links de oferta fornecidos pelo IsThereAnyDeal.
 
 ## Botão "Atualizar" do site (configurar uma vez)
 

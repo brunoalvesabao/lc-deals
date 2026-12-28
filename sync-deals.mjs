@@ -1,16 +1,13 @@
 // =====================================================================
 // LC Deals — coletor de ofertas (roda no GitHub Actions)
 //
-// Estratégia: buscar nas FONTES ORIGINAIS, não nos agregadores.
-//   PC (Steam, Epic, Nuuvem, Humble) -> API do IsThereAnyDeal (preço em R$ + menor histórico)
+// Fontes regionais e vitrines oficiais.
+//   PC (lojas regionais)             -> API do IsThereAnyDeal (preço em R$ + menor histórico)
 //   Jogos grátis                     -> Epic (oficial) + brindes do IsThereAnyDeal
 //   Xbox                             -> API pública da Microsoft Store (mercado BR)
 //   Nintendo                         -> busca da Nintendo (Algolia) + API oficial de preços BR
 //   PlayStation                      -> PS Store BR (a mesma API que o site deles usa)
-//   Gift cards                       -> Nuuvem e Instant Gaming (navegador invisível)
-//
-// NTDeals/XBDeals/PSDeals NÃO são usados: eles só repetem os preços das lojas
-// oficiais e bloqueiam robôs (Cloudflare). Buscando direto na fonte não há bloqueio.
+//   Gift cards                       -> vitrine da Nuuvem e Instant Gaming
 //
 // Cada coletor é isolado: se um falhar, os outros continuam, e o motivo vai
 // para a tabela sync_runs (aparece no site) e para o log do Actions.
@@ -20,7 +17,9 @@ import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright-extra';
 import stealth from 'puppeteer-extra-plugin-stealth';
 import fs from 'node:fs';
+import { shops as PC_STORES, offers, artwork, prefetchPages } from './lib/pc.mjs';
 import { nintendoCatalog } from './lib/nintendo.mjs';
+import { gamesporium } from './lib/gamesporium.mjs';
 import { nuuvemCards } from './lib/nuuvem.mjs';
 import { request } from './lib/http.mjs';
 import { diffSnapshot } from './lib/snapshot.mjs';
@@ -30,7 +29,6 @@ chromium.use(stealth());
 const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const ITAD_KEY = process.env.ITAD_API_KEY;
-const ITAD_MAX_PAGES = Number(process.env.ITAD_MAX_PAGES || 50); // 200 ofertas por página por loja
 const ONLY = (process.env.ONLY_SOURCES || '').split(',').map(s => s.trim()).filter(Boolean);
 
 if (!SUPABASE_URL || !SUPABASE_KEY) {
@@ -154,70 +152,54 @@ function withTimeout(promise, ms, label) {
 }
 
 // ---------------------------------------------------------------------
-// 1) IsThereAnyDeal — Steam, Epic, Nuuvem, Humble (PC) em R$
-// ---------------------------------------------------------------------
-const PC_STORES = [
-  { key: 'steam', match: /^steam$/i, fallbackId: 61 },
-  { key: 'epic', match: /epic/i, fallbackId: 16 },
-  { key: 'nuuvem', match: /nuuvem/i, fallbackId: 50 },
-  { key: 'humble', match: /humble/i, fallbackId: 37 },
-];
-
-async function itadShops() {
-  const list = await fetchJson(`https://api.isthereanydeal.com/service/shops/v1?country=BR`);
-  const map = {};
-  for (const s of PC_STORES) {
-    const found = (list || []).find(x => s.match.test(x.title || x.name || ''));
-    map[s.key] = found ? found.id : s.fallbackId;
+// 1) Catálogos de PC. Cada loja publica seu próprio resultado.
+async function collectShop(store) {
+  let note = null;
+  if (store.key === 'gamesporium') {
+    try {
+      return { rows: (await gamesporium()).map(row => baseRow('gamesporium', row)), note: 'Vitrine oficial BR' };
+    } catch (e) {
+      console.warn('Gamesporium: ' + e.message + '. Consultando o catálogo regional alternativo.');
+      note = 'IsThereAnyDeal BR · vitrine direta indisponível' + (e.status ? ' (HTTP ' + e.status + ')' : '');
+    }
   }
-  return map;
+  if (!ITAD_KEY) throw new Error('Falta o secret ITAD_API_KEY');
+  const rows = [];
+  const getPage = async (id, offset) => {
+    if (offset && store.key !== 'steam') await sleep(500);
+    return fetchJson(`https://api.isthereanydeal.com/deals/v2?key=${ITAD_KEY}&country=BR&shops=${id}&limit=200&offset=${offset}&sort=-cut`);
+  };
+  const read = store.key === 'steam' ? prefetchPages(getPage) : getPage;
+  for await (const g of offers(store, read)) {
+    const d = g.deal || {};
+    const sale = await toBRL(d.price?.amount, d.price?.currency);
+    const reg = await toBRL(d.regular?.amount, d.regular?.currency);
+    const low = await toBRL(d.historyLow?.amount, d.historyLow?.currency);
+    if (!Number.isFinite(sale.value) || !Number.isFinite(reg.value) || sale.value >= reg.value) continue;
+    let category = g.type === 'dlc' ? 'dlc' : 'game_deal';
+    if (sale.value === 0) category = 'free_game';
+    rows.push(baseRow('itad', {
+      id: `${store.key}:itad-${g.id}`,
+      title: g.title,
+      store: store.key,
+      platform: 'pc',
+      category,
+      original_price: reg.value,
+      discount_price: sale.value,
+      discount_pct: d.cut,
+      currency: sale.currency,
+      history_low: low.value,
+      image_url: artwork(g.assets),
+      deal_url: d.url,
+      expires_at: d.expiry,
+    }));
+  }
+  return note ? {rows, note} : rows;
 }
 
-async function collectItad() {
-  if (!ITAD_KEY) throw new Error('Falta o secret ITAD_API_KEY (crie grátis em isthereanydeal.com/apps/my)');
-  const shops = await itadShops();
-  console.log('   IDs das lojas no ITAD:', shops);
+async function collectExtras() {
+  if (!ITAD_KEY) throw new Error('Falta o secret ITAD_API_KEY');
   const rows = [];
-  for (const store of PC_STORES) {
-    let offset = 0;
-    let pages = 0;
-    let n = 0;
-    while (pages < ITAD_MAX_PAGES) {
-      const url = `https://api.isthereanydeal.com/deals/v2?key=${ITAD_KEY}&country=BR&shops=${shops[store.key]}&limit=200&offset=${offset}&sort=-cut`;
-      const j = await fetchJson(url);
-      for (const g of j.list || []) {
-        const d = g.deal || {};
-        const sale = await toBRL(d.price?.amount, d.price?.currency);
-        const reg = await toBRL(d.regular?.amount, d.regular?.currency);
-        const low = await toBRL(d.historyLow?.amount, d.historyLow?.currency);
-        const a = g.assets || {};
-        let category = g.type === 'dlc' ? 'dlc' : 'game_deal';
-        if (sale.value === 0) category = 'free_game';
-        rows.push(baseRow('itad', {
-          id: `${store.key}:itad-${g.id}`,
-          title: g.title,
-          store: store.key,
-          platform: 'pc',
-          category,
-          original_price: reg.value,
-          discount_price: sale.value,
-          discount_pct: d.cut,
-          currency: sale.currency,
-          history_low: low.value,
-          image_url: a.banner400 || a.banner300 || a.banner600 || a.boxart || null,
-          deal_url: d.url,
-          expires_at: d.expiry,
-        }));
-        n++;
-      }
-      pages++;
-      if (!j.hasMore) break;
-      offset = j.nextOffset ?? offset + 200;
-      await sleep(250);
-    }
-    console.log(`   ${store.key}: ${n} ofertas (${pages} páginas)`);
-  }
-
   // Bundles da Humble
   try {
     let offset = 0;
@@ -229,7 +211,6 @@ async function collectItad() {
         const prices = (b.tiers || []).map(t => t.price).filter(Boolean);
         const cheapest = prices.sort((x, y) => x.amount - y.amount)[0];
         const conv = cheapest ? await toBRL(cheapest.amount, cheapest.currency) : { value: null, currency: 'BRL' };
-        const firstGame = b.tiers?.flatMap(t => t.games || [])[0];
         rows.push(baseRow('itad', {
           id: `humble:bundle-${b.id}`,
           title: b.title,
@@ -240,7 +221,7 @@ async function collectItad() {
           discount_price: conv.value,
           discount_pct: 0,
           currency: conv.currency,
-          image_url: firstGame?.assets?.banner400 || firstGame?.assets?.banner300 || null,
+          image_url: artwork(b.assets),
           deal_url: b.url,
           expires_at: b.expiry,
         }));
@@ -268,7 +249,7 @@ async function collectItad() {
           original_price: null,
           discount_price: 0,
           discount_pct: 100,
-          image_url: g.assets?.banner400 || g.assets?.banner300 || null,
+          image_url: artwork(g.assets),
           deal_url: gw.url,
           expires_at: gw.expiry,
         }));
@@ -296,7 +277,9 @@ async function collectEpicFree() {
     if (!freeNow && !freeSoon) continue;
     const offer = freeNow || freeSoon;
     const slug = g.catalogNs?.mappings?.[0]?.pageSlug || g.offerMappings?.[0]?.pageSlug || g.productSlug || g.urlSlug;
-    const img = (g.keyImages || []).find(i => i.type === 'OfferImageWide')
+    const img = (g.keyImages || []).find(i => i.type === 'OfferImageTall')
+      || (g.keyImages || []).find(i => i.type === 'DieselStoreFrontTall')
+      || (g.keyImages || []).find(i => i.type === 'OfferImageWide')
       || (g.keyImages || []).find(i => i.type === 'DieselStoreFrontWide')
       || (g.keyImages || []).find(i => i.type === 'Thumbnail')
       || (g.keyImages || [])[0];
@@ -357,7 +340,7 @@ async function collectXboxApi() {
       }
       if (!best) continue;
       const imgs = lp.Images || [];
-      const pick = ['TitledHeroArt', 'SuperHeroArt', 'BrandedKeyArt', 'Poster', 'BoxArt']
+      const pick = ['Poster', 'BoxArt', 'BrandedKeyArt', 'TitledHeroArt', 'SuperHeroArt']
         .map(k => imgs.find(i => i.ImagePurpose === k)).find(Boolean);
       const img = pick?.Uri ? `${pick.Uri.startsWith('//') ? 'https:' : ''}${pick.Uri}?w=480` : null;
       const isAddon = p.ProductType === 'Durable';
@@ -394,7 +377,7 @@ function xboxRowsFrom(json, seen) {
     if (!(list >= 0) || !(msrp > 0) || !(list < msrp)) return;
     seen.add(id);
     const im = o.images || o.Images || {};
-    const pick = im.superHeroArt || im.titledHeroArt || im.boxArt || im.poster || im.SuperHeroArt || im.BoxArt;
+    const pick = im.poster || im.Poster || im.boxArt || im.BoxArt || im.titledHeroArt || im.superHeroArt || im.SuperHeroArt;
     let img = typeof pick === 'string' ? pick : pick?.url || pick?.Uri || null;
     if (img && img.startsWith('//')) img = `https:${img}`;
     rows.push(baseRow('xbox', {
@@ -559,7 +542,7 @@ function psRowsFrom(json, seen) {
     const end = pr.endTime && new Date(/^\d+$/.test(String(pr.endTime)) ? Number(pr.endTime) : pr.endTime);
     seen.add(o.id);
     const media = o.media || [];
-    const img = (media.find(m => m.role === 'BACKGROUND') || media.find(m => m.role === 'GAMEHUB_COVER_ART') || media.find(m => m.role === 'MASTER') || media.find(m => m.type === 'IMAGE'))?.url;
+    const img = (media.find(m => m.role === 'GAMEHUB_COVER_ART') || media.find(m => m.role === 'MASTER') || media.find(m => m.role === 'BACKGROUND') || media.find(m => m.type === 'IMAGE'))?.url;
     rows.push(baseRow('playstation', {
       id: `playstation:${o.id}`,
       title: o.name,
@@ -713,8 +696,7 @@ async function cardsToRows(cards, { source, store }) {
 }
 
 async function collectNuuvemGiftCards() {
-  const cards = (await nuuvemCards()).filter(c => classifyGiftCard(c.title).isGift);
-  return cardsToRows(cards, { source: 'nuuvem_gift', store: 'nuuvem' });
+  return (await nuuvemCards()).map(card => baseRow('nuuvem_gift', card));
 }
 
 // Plataforma do gift card pela página onde ele aparece na Instant Gaming
@@ -969,11 +951,17 @@ const META_MAX = Number(process.env.META_MAX || 600);
 
 async function selectAll(table, cols, build = q => q) {
   const out = [];
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await build(supabase.from(table).select(cols)).range(from, from + 999);
+  const key = table === 'game_meta' ? 'game_key' : 'id';
+  let after;
+  for (;;) {
+    const query = build(supabase.from(table).select(cols)).order(key).limit(1000);
+    const { data, error } = await (after == null ? query : query.gt(key, after));
     if (error) throw new Error(`Supabase (${table}): ${error.message}`);
     out.push(...data);
     if (data.length < 1000) break;
+    const last = data.at(-1)[key];
+    if (last == null || after === last) throw new Error('Cursor inválido na tabela ' + table);
+    after = last;
   }
   return out;
 }
@@ -1005,13 +993,13 @@ async function collectMeta() {
   }
 
   // 2) Jogos de PC em oferta agora (o id do ITAD está dentro do id da oferta)
-  const deals = await selectAll('deals', 'id,discount_pct', q => q.order('id').eq('source', 'itad').like('id', '%:itad-%'));
+  const deals = await selectAll('deals', 'id,discount_pct', q => q.eq('source', 'itad').like('id', '%:itad-%'));
   const cut = new Map();
   for (const d of deals) { const id = d.id.split(':itad-')[1]; if (id) cut.set(id, Math.max(cut.get(id) || 0, d.discount_pct || 0)); }
   const ids = [...cut.keys()];
 
   // 3) Pula os que já têm nota buscada nos últimos 30 dias
-  const known = await selectAll('game_meta', 'itad_id,meta_fetched_at', q => q.order('game_key').not('meta_fetched_at', 'is', null));
+  const known = await selectAll('game_meta', 'game_key,itad_id,meta_fetched_at', q => q.not('meta_fetched_at', 'is', null));
   const cutoff = Date.now() - 30 * 864e5;
   const fresh = new Set(known.filter(k => Date.parse(k.meta_fetched_at) > cutoff).map(k => k.itad_id));
   // Metade da cota para os mais desejados, metade para os maiores descontos (os que aparecem em "Destaques")
@@ -1053,7 +1041,8 @@ async function collectMeta() {
 // Execução
 // ---------------------------------------------------------------------
 const SOURCES = [
-  { name: 'itad', label: 'PC (Steam/Epic/Nuuvem/Humble)', fn: collectItad, timeout: 15 * 60e3 },
+  ...PC_STORES.map(store => ({ name: store.key, label: store.key, fn: () => collectShop(store), timeout: (store.key === 'steam' ? 36 : 24) * 60e3, pc: true })),
+  { name: 'itad', label: 'Bundles e brindes', fn: collectExtras, timeout: 5 * 60e3 },
   { name: 'epic_free', label: 'Epic grátis', fn: collectEpicFree, timeout: 60e3 },
   { name: 'xbox', label: 'Xbox', fn: collectXbox, timeout: 18 * 60e3 },
   { name: 'nintendo', label: 'Nintendo', fn: collectNintendo, timeout: 18 * 60e3 },
@@ -1064,11 +1053,19 @@ const SOURCES = [
   { name: 'meta', label: 'Metascore e mais procurados', fn: collectMeta, timeout: 20 * 60e3, custom: true },
 ];
 
-async function save(source, result) {
+async function save(task, result) {
+  const source = task.pc ? 'itad' : task.name;
+  const scope = q => {
+    if (task.name === 'gamesporium') return q.eq('store', 'gamesporium').or('source.eq.gamesporium,id.like.gamesporium:itad-%');
+    q = q.eq('source', source);
+    if (task.pc) return q.eq('store', task.name).like('id', task.name + ':itad-%');
+    if (source === 'itad') return q.not('id', 'like', '%:itad-%');
+    return q;
+  };
   const rows = result.rows || result;
-  const previous = await selectAll('deals', '*', q => q.eq('source', source).order('id'));
+  const previous = await selectAll('deals', '*', scope);
   const { count, changed, stale } = diffSnapshot(previous, rows);
-  for (const part of chunk(changed, 300)) {
+  for (const part of chunk(changed, 500)) {
     const { error } = await supabase.from('deals').upsert(part, { onConflict: 'id' });
     if (error) throw new Error('Supabase (ofertas): ' + error.message);
   }
@@ -1083,7 +1080,7 @@ async function save(source, result) {
   }
   // Só após a gravação completa. Uma oferta sem alteração mantém last_seen_at.
   for (const part of chunk(stale, 60)) {
-    const { error } = await supabase.from('deals').delete().eq('source', source)
+    const { error } = await scope(supabase.from('deals').delete())
       .lt('last_seen_at', RUN_STARTED).in('id', part.map(r => r.id));
     if (error) throw new Error('Supabase (limpeza): ' + error.message);
   }
@@ -1094,44 +1091,37 @@ async function save(source, result) {
 async function main() {
   console.log(`=== LC Deals — início ${RUN_STARTED} ===`);
   const summary = [];
-  const unavailable = new Set();
   for (const s of SOURCES) {
-    if (ONLY.length && !ONLY.includes(s.name)) continue;
+    if (ONLY.length && !ONLY.includes(s.name) && !(s.pc && ONLY.includes('itad') && !process.env.LC_MATRIX)) continue;
     console.log(`\n-> ${s.label}`);
     let ok = false; let count = 0; let message = null;
     const t0 = Date.now();
     try {
       const result = await withTimeout(s.fn(), s.timeout, s.label);
-      count = s.custom ? result : await save(s.name, result);
+      count = s.custom ? result : await save(s, result);
+      if (result.note) message = result.note;
       ok = count > 0;
       if (!ok) message = 'nenhuma oferta encontrada (veja os arquivos de debug)';
     } catch (e) {
       ok = false;
       message = String(e?.message || e).slice(0, 400);
-      if (s.name === 'nuuvem_gift' && e?.status === 403) {
-        // A indisponibilidade de cartões não invalida os preços dos jogos.
-        unavailable.add(s.name);
-        message = 'A Nuuvem recusou a consulta de cartões (HTTP 403). Veja os valores na loja.';
-        console.warn('::warning title=Gift cards Nuuvem::' + message);
-      }
       if (ITAD_KEY) message = message.replaceAll(ITAD_KEY, '[oculto]');
     }
     const secs = Math.round((Date.now() - t0) / 1000);
-    if (ok) message = `tempo: ${secs}s`;
+    if (ok && !message) message = `tempo: ${secs}s`;
     console.log(ok ? `   OK: ${count} ofertas salvas em ${secs}s` : `   FALHOU (${secs}s): ${message}`);
     summary.push({ source: s.name, ok, count, message, ran_at: new Date().toISOString() });
     const status = await supabase.from('sync_runs').upsert(summary.at(-1), { onConflict: 'source' });
     if (status.error) {
       console.error('Falha ao gravar status:', status.error.message);
       summary.at(-1).ok = false;
-      unavailable.delete(s.name);
     }
   }
   if (browser) await browser.close();
 
   console.log('\n=== RESUMO ===');
   for (const r of summary) console.log(`${r.ok ? '✔' : '✘'} ${r.source.padEnd(15)} ${String(r.count).padStart(6)}  ${r.message || ''}`);
-  process.exit(!summary.length || summary.some(r => !r.ok && !unavailable.has(r.source)) ? 1 : 0);
+  process.exit(!summary.length || summary.some(r => !r.ok) ? 1 : 0);
 }
 
 main().catch(e => { console.error(e); process.exit(1); });

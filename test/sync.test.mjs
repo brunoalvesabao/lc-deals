@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { catalog, parseGrid, product } from '../lib/nintendo.mjs';
 import { diffSnapshot } from '../lib/snapshot.mjs';
-import { parseListing } from '../lib/nuuvem.mjs';
+import { parseCards } from '../lib/nuuvem.mjs';
 
 const game = { nsuid: '70010000000964', title: 'Teste', platform: 'Nintendo Switch 2', urlKey: 'teste-switch-2',
   price: { regPrice: 100, finalPrice: 10 }, eshopDetails: { currency: 'BRL' } };
@@ -41,12 +41,16 @@ test('preserva o histórico e bloqueia limpeza em massa com dados parciais', () 
   assert.throws(() => diffSnapshot([row], []));
   assert.throws(() => diffSnapshot(Array.from({ length: 100 }, (_, id) => ({ ...row, id })), [row]));
 });
-test('Nuuvem usa centavos e segue paginação interna', () => {
-  const { cards, next } = parseListing(`<div class="products-items"><a href="/br-pt/item/teste" title="Gift Card R$ 100">
-    <article class="game-card product__available"><div class="product-price" data-price='{"v":8750}'>R$ 87,50</div></article></a>
-    </div><a rel="next" href="/br-pt/catalog/page/2/"></a>`);
-  assert.equal(cards[0].prices[0], 'R$ 87.50');
-  assert.ok(next.endsWith('/page/2/'));
+test('Nuuvem mantém preço e SKU por página e não abre o carrinho', () => {
+  const html = `<h1>Xbox</h1><div class="product-cover"><img src="images/xbox.png"></div>
+    <a data-button-group-url="https://secure.nuuvem.com/-/cart/add_products?skus=12" data-button-group-value="R$ 1.100,90">3 meses</a>`;
+  const url = 'https://www.nuuvem.com/lp/pt/gift-cards/xbox.html';
+  const [card] = parseCards(html, url);
+  assert.equal(card.discount_price, 1100.9);
+  assert.equal(card.deal_url, url);
+  assert.ok(card.title.includes('3 meses'));
+  assert.notEqual(card.id, parseCards(html, url.replace('xbox', 'gamers'))[0].id);
+  assert.throws(() => parseCards('<html></html>',url));
 });
 
 import '../ranking.js';
