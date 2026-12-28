@@ -1053,7 +1053,7 @@ const SOURCES = [
 async function save(task, result) {
   const source = task.pc ? 'itad' : task.name;
   const scope = q => {
-    if (task.name === 'gamesporium') return q.eq('store', 'gamesporium').in('source', ['gamesporium', 'itad']);
+    if (task.name === 'gamesporium') return q.eq('store', 'gamesporium').or('source.eq.gamesporium,id.like.gamesporium:itad-%');
     q = q.eq('source', source);
     if (task.pc) return q.eq('store', task.name).like('id', task.name + ':itad-%');
     if (source === 'itad') return q.not('id', 'like', '%:itad-%');

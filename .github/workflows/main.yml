@@ -14,12 +14,25 @@ permissions:
   contents: read
 
 jobs:
+  fontes:
+    runs-on: ubuntu-latest
+    outputs:
+      lista: ${{ steps.selecao.outputs.lista }}
+    steps:
+      - uses: actions/checkout@v6
+      - id: selecao
+        env:
+          ONLY: ${{ inputs.only_sources }}
+        run: |
+          node --input-type=module -e "import {sources} from './lib/sources.mjs'; console.log('lista='+JSON.stringify(sources(process.env.ONLY)))" >> "$GITHUB_OUTPUT"
+
   sync:
+    needs: fontes
     # Cada loja roda numa máquina separada, todas ao mesmo tempo
     strategy:
       fail-fast: false
       matrix:
-        source: [steam, nuuvem_gift, gamebillet, playsum, greenmangaming, gamersgate, gamesporium, fanatical, epic, nuuvem, humble, itad, epic_free, xbox, nintendo, playstation, instant_gaming, loaded, meta]
+        source: ${{ fromJSON(needs.fontes.outputs.lista) }}
     name: ${{ matrix.source }}
     runs-on: ubuntu-latest
     concurrency:
@@ -27,33 +40,20 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 45
     steps:
-      - name: Pular se não foi pedida
-        id: check
-        env:
-          ONLY: ${{ inputs.only_sources }}
-        run: |
-          ONLY="${ONLY// /}"
-          if [[ ",$ONLY," == *",itad,"* ]]; then ONLY="$ONLY,steam,epic,nuuvem,humble,gamebillet,playsum,greenmangaming,gamersgate,gamesporium,fanatical"; fi
-          if [ -z "$ONLY" ] || echo ",$ONLY," | grep -Fq ",${{ matrix.source }},"; then echo "run=yes" >> $GITHUB_OUTPUT; else echo "run=no" >> $GITHUB_OUTPUT; fi
-
       - uses: actions/checkout@v6
-        if: steps.check.outputs.run == 'yes'
 
       - uses: actions/setup-node@v6
-        if: steps.check.outputs.run == 'yes'
         with:
           node-version: 22
 
       - name: Instalar dependências
-        if: steps.check.outputs.run == 'yes'
         run: npm ci --no-audit --no-fund
 
       - name: Instalar navegador
-        if: steps.check.outputs.run == 'yes' && contains(fromJSON('["xbox","playstation","instant_gaming","loaded"]'), matrix.source)
+        if: contains(fromJSON('["xbox","playstation","instant_gaming","loaded"]'), matrix.source)
         run: npx playwright install --with-deps chromium
 
       - name: Rodar coletor
-        if: steps.check.outputs.run == 'yes'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
@@ -64,7 +64,7 @@ jobs:
         run: node sync-deals.mjs
 
       - name: Guardar prints/HTML se a loja falhar
-        if: always() && steps.check.outputs.run == 'yes'
+        if: failure()
         uses: actions/upload-artifact@v6
         with:
           name: debug-${{ matrix.source }}

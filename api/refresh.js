@@ -43,9 +43,10 @@ export default async function handler(req, res) {
 async function refresh(req, res) {
   if (!process.env.GITHUB_TOKEN) return res.status(500).json({ error: 'Falta a variável GITHUB_TOKEN na Vercel' });
 
-  const runsRes = await gh(`/actions/workflows/${WORKFLOW}/runs?per_page=1`);
+  const runsRes = await gh(`/actions/workflows/${WORKFLOW}/runs?branch=${encodeURIComponent(BRANCH)}&per_page=10`);
   if (!runsRes.ok) return res.status(502).json({ error: `GitHub respondeu ${runsRes.status} (confira o token e o nome do repositório)` });
-  const latest = (await runsRes.json()).workflow_runs?.[0] || null;
+  const runs = (await runsRes.json()).workflow_runs || [];
+  const latest = runs.find(r => r.status !== 'completed') || runs[0] || null;
 
   let jobs = [];
   if (latest) {
