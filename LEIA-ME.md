@@ -1,39 +1,34 @@
-# LC Deals 2.0 — como instalar
+# LC Deals
 
-## O que mudou em relação à versão do Gemini
+## Catálogo e ordenação
 
-| Problema | Causa | Correção |
-|---|---|---|
-| Xbox, PlayStation e Nintendo sempre vazios | NTDeals/XBDeals/PSDeals bloqueiam robôs (Cloudflare) | Busca direto nas lojas oficiais: API da Microsoft Store BR, preço oficial da Nintendo BR, API da PS Store BR |
-| Poucos jogos de PC | Steam só pegava ~100 itens da vitrine | API do IsThereAnyDeal: todas as promoções da Steam, Epic, Nuuvem e Humble em R$, com menor preço histórico real |
-| Jogos repetidos | Mesmo jogo vindo de fontes com IDs diferentes + "dados de demonstração" e CheapShark no site | O site agrupa por título normalizado: 1 card por jogo, com todas as lojas dentro |
-| Capas estouradas | Miniaturas de 120px esticadas e imagem genérica repetida | Capas em 400–480px das próprias lojas; se quebrar, aparece um bloco com as iniciais |
-| Preços em dólar × 5,2 | Conversão inventada no site | Tudo em R$ nativo; quando a loja só dá USD/EUR, converte pela cotação do dia e marca com "≈" |
-| "Ficou pior", sumiu tudo | O script apagava a tabela inteira a cada execução | Só remove ofertas de uma loja se aquela loja foi coletada com sucesso |
-| Abas não funcionavam | Botões trocando classes de forma inconsistente | Site reescrito; testado aba por aba |
+- **Grandes ofertas** segue a vitrine de [promoções da Nintendo Brasil](https://www.nintendo.com/pt-br/store/sales-and-deals/). **Mais vendidos** segue a [lista de vendas](https://www.nintendo.com/pt-br/store/games/best-sellers/), inclusive a preço cheio. As posições são da última coleta. Edições de Switch e Switch 2 mantêm os respectivos NSUIDs, preços e posições. Na aba geral, cada título reúne as ofertas das lojas.
+- O coletor parte da busca pública brasileira `store_game_pt_br`. Divide resultados por preço promocional e, em caso de empate, pelo preço original. A estratégia de consulta e os sinais de popularidade foram inspirados no [RK Deals](https://github.com/rk-fox/rkdeals). Para atualizar a chave de pesquisa pública, configure o secret opcional `ALGOLIA_KEY`.
+- Os preços são conferidos na API da eShop para BR em lotes de 50. Se um produto não vier em um lote válido, usa o valor BRL disponível na vitrine. Lotes vazios, listagens truncadas e falhas HTTP interrompem a atualização da Nintendo antes da limpeza. A linha `nintendo_lists` em `sync_runs` guarda as posições em JSON separadamente do resultado da coleta.
+- **Relevância** considera popularidade no IsThereAnyDeal e na Nintendo, notas e, com peso menor, desconto e histórico. **Mais caçados** ordena as ofertas pelo número de pessoas que desejam o título no IsThereAnyDeal. Não mede cliques do LC Deals.
+- Em caso de HTTP 403 nos cartões da Nuuvem, a fonte permanece com `ok=false`, o GitHub registra um aviso e o site mostra o link da loja. Essa indisponibilidade não afeta os preços de jogos da Nuuvem obtidos pelo ITAD.
+- A gravação compara as ofertas com o banco e pula linhas idênticas. Assim, `last_seen_at` registra a última gravação, e `sync_runs.ran_at` indica a última tentativa da fonte. Em instalações antigas, aplique `supabase/migration-003.sql` para registrar mudanças de preço só após a gravação efetiva. Essa migração preserva o histórico anterior.
+
+## Testes
+
+Com Node 22 atualizado ou superior, execute `npm ci` e `npm test`. Os testes usam dados locais. `npm run sync` escreve no banco configurado.
 
 ## Passo a passo (uma vez só)
 
 1. **Chave grátis do IsThereAnyDeal**: entre em https://isthereanydeal.com/apps/my/ , crie uma conta, clique em *Register app* (nome: LC Deals) e copie a **API Key**. Confirme o e-mail para ter limite maior.
-2. **Supabase**: SQL Editor → cole todo o `supabase/schema.sql` → Run. (Ele apaga a tabela `deals` antiga e recria do jeito certo.)
-3. **GitHub → Settings → Secrets and variables → Actions**: confira que existem `SUPABASE_URL` e `SUPABASE_SERVICE_ROLE_KEY` e crie o terceiro: `ITAD_API_KEY`.
-4. **Arquivos no repositório `lc-deals`**: apague o `sync-deals.mjs` e o `index.html` antigos e envie os deste pacote mantendo as pastas:
-   - `index.html` (cole sua chave anon na linha `SUPABASE_ANON_KEY`)
-   - `sync-deals.mjs`
-   - `package.json`
-   - `.github/workflows/main.yml` (substitui o antigo)
-   - `supabase/schema.sql` (só para guardar)
-   Dica: em *Add file → Upload files* dá para arrastar a pasta inteira. A pasta `.github` às vezes fica oculta no Windows/Mac: se não aparecer, edite o `main.yml` existente e cole o conteúdo novo.
+2. **Supabase**. Somente em um banco vazio, rode `supabase/schema.sql` e depois `supabase/migration-002.sql`. Nunca repita o schema inicial em produção, pois ele apaga as tabelas.
+3. **GitHub Actions**. Configure os secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `ITAD_API_KEY`.
+4. Em `config.js` coloque a URL e a chave pública (anon) do Supabase. Publique o repositório completo na Vercel. Não coloque a chave de serviço no site.
 5. **Actions → Sincronizar Ofertas → Run workflow**. A primeira execução leva uns 10–15 minutos.
 
 ## Como ler o resultado
 
 - No fim do log do passo *Rodar coletor* aparece um **RESUMO** com ✔/✘ por loja e o motivo de cada falha.
 - O site mostra a mesma coisa na barra de status (bolinha verde/vermelha por loja).
-- Se uma loja falhar, abra a execução no Actions, desça até **Artifacts** e baixe `debug-lojas`: tem o print e o HTML da página que o navegador invisível viu.
+- Se uma loja falhar, abra a execução no Actions, desça até **Artifacts** e baixe `debug-<fonte>`: tem o print e o HTML da página que o navegador invisível viu.
 - Para testar uma loja só: *Run workflow* → campo "Rodar só algumas fontes" → por exemplo `xbox,nintendo`.
 
-Fontes: `itad` (PC), `epic_free`, `xbox`, `nintendo`, `playstation`, `nuuvem_gift`, `instant_gaming`.
+Fontes: `itad` (PC), `epic_free`, `xbox`, `nintendo`, `playstation`, `nuuvem_gift`, `instant_gaming`, `loaded` e `meta`.
 
 ## Limites do plano grátis
 
@@ -56,7 +51,7 @@ Ela recusa um novo pedido se o robô já estiver rodando ou se a última rodada 
 
 ## Horários automáticos
 
-`cron: '0 3,9,15,21 * * *'` = 00h, 06h, 12h e 18h de Brasília (o GitHub conta em UTC, 3h à frente).
+`cron: '17 3,9,15,21 * * *'` = 00h17, 06h17, 12h17 e 18h17 de Brasília (o GitHub conta em UTC, 3h à frente).
 O GitHub não garante o minuto exato: em horários cheios, a execução agendada costuma começar de 10 a 60 minutos depois.
 
 ## Versão 2.5 — o que fazer uma vez

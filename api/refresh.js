@@ -16,6 +16,7 @@ const COOLDOWN_MIN = Number(process.env.REFRESH_COOLDOWN_MIN || 30);
 
 function gh(path, opts = {}) {
   return fetch(`https://api.github.com/repos/${REPO}${path}`, {
+    signal: AbortSignal.timeout(10000),
     ...opts,
     headers: {
       Authorization: `Bearer ${process.env.GITHUB_TOKEN}`,
@@ -29,6 +30,17 @@ function gh(path, opts = {}) {
 
 export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
+  if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ error: 'Use GET ou POST' });
+  if (req.method === 'POST' && req.headers?.['sec-fetch-site'] === 'cross-site')
+    return res.status(403).json({ error: 'Use o botão no LC Deals.' });
+  try {
+    return await refresh(req, res);
+  } catch {
+    return res.status(502).json({ error: 'Falha ao consultar o GitHub. Tente novamente em instantes.' });
+  }
+}
+
+async function refresh(req, res) {
   if (!process.env.GITHUB_TOKEN) return res.status(500).json({ error: 'Falta a variável GITHUB_TOKEN na Vercel' });
 
   const runsRes = await gh(`/actions/workflows/${WORKFLOW}/runs?per_page=1`);
@@ -47,7 +59,6 @@ export default async function handler(req, res) {
   };
 
   if (req.method === 'GET') return res.status(200).json({ running, run, jobs });
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Use GET ou POST' });
 
   if (running) return res.status(409).json({ running, message: 'O robô já está rodando agora.' });
   const minutesAgo = latest ? (Date.now() - Date.parse(latest.created_at)) / 60000 : Infinity;
@@ -61,6 +72,6 @@ export default async function handler(req, res) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ref: BRANCH, inputs: { only_sources: '' } }),
   });
-  if (d.status !== 204) return res.status(502).json({ error: `GitHub recusou (${d.status}): ${(await d.text()).slice(0, 200)}` });
+  if (!d.ok) return res.status(502).json({ error: `GitHub recusou a atualização (HTTP ${d.status}). Verifique se o workflow está ativo.` });
   return res.status(202).json({ started: true });
 }

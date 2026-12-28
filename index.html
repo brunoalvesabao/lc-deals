@@ -23,6 +23,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/MaterialDesign-Webfont/7.4.47/css/materialdesignicons.min.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
+<script src="ranking.js"></script>
 <style>
   :root {
     --bg: #0d1117; --panel: #161b22; --panel2: #1c2330; --line: #2a3240; --line2: #3b4558;
@@ -63,6 +64,7 @@
   .btn.icon { width: 40px; padding: 0; justify-content: center; position: relative; }
   .count { font-size: 12px; background: var(--panel2); border-radius: 6px; padding: 1px 6px; }
   .dot { position: absolute; top: 6px; right: 6px; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--panel); display: none; }
+  .dot.warn { display: block; background: var(--warn); }
   .dot.bad { display: block; background: var(--hot); }
   .dot.run { display: block; background: var(--accent); animation: pulse 1.2s infinite; }
   @keyframes pulse { 50% { opacity: .3; } }
@@ -154,7 +156,7 @@
   .thumb.err .ph, .thumb.noimg .ph { display: flex; }
   .badge { position: absolute; z-index: 2; font-size: 11px; font-weight: 800; padding: 3px 7px; border-radius: 6px; }
   .b-off, .b-free { top: 8px; right: 8px; background: #2ecc71; color: #053; }
-  .b-low { bottom: 8px; left: 8px; background: #ff4d6d; color: #fff; }
+  .b-low { position: static; align-self: flex-start; background: #ff4d6d; color: #fff; }
   .b-soon { top: 8px; right: 8px; background: #f5b942; color: #3a2a00; }
   .acts { position: absolute; z-index: 2; bottom: 8px; right: 8px; display: flex; gap: 6px; }
   .acts button { width: 32px; height: 32px; border-radius: 50%; border: 0; background: rgba(0,0,0,.6); color: #fff; cursor: pointer; font-size: 17px; display: flex; align-items: center; justify-content: center; }
@@ -205,6 +207,7 @@
   .srow:first-of-type { border-top: 0; }
   .srow .nm { font-weight: 600; flex: 1; }
   .srow .ct { color: var(--muted); font-size: 13px; white-space: nowrap; }
+  .srow .warn { color: var(--warn); }
   .srow .ok { color: var(--good); } .srow .bad { color: var(--hot); } .srow .run { color: var(--accent); }
   .srow .msg { display: block; color: var(--muted); font-size: 12px; font-weight: 400; margin-top: 2px; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
@@ -216,6 +219,32 @@
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
   footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 40px; }
   footer a { text-decoration: underline; }
+  [hidden] { display: none !important; }
+  .tag.sw2 { background: #e60012; color: white; }
+  .b-rank { top: 8px; left: 8px; color: white; background: #151922eb; font-size: 13px; }
+  .tag.interest { background: var(--accent-soft); color: var(--accent2); }
+  .tab.on { color: var(--accent2); }
+  .summary a { text-decoration: underline; }
+  @media (max-width: 720px) {
+    .top { gap: 6px; padding: 8px 0; }
+    .top .btn { height: 36px; padding: 0 7px; gap: 3px; }
+    .top .btn.icon { width: 34px; }
+    .top .search { order: 1; flex: 1 1 120px; min-width: 0; }
+    .top select { order: 2; width: 39%; padding-right: 27px; font-size: 13px; }
+    .top .logo { margin-right: auto; font-size: 17px; gap: 4px; }
+    .tabs { font-size: 14px; }
+    .pchip { padding: 0 8px; height: 36px; gap: 4px; }
+    .filterbar { padding: 6px 0; flex-wrap: wrap; }
+    .plats { min-width: 100px; }
+    .grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+    .card .body { padding: 9px; }
+    .card .price { flex-wrap: wrap; gap: 4px; }
+    .card .now { font-size: 17px; }
+    .card .b-low { position: static; display: inline-block; margin-bottom: 4px; font-size: 9px; }
+    .card .acts { gap: 4px; right: 5px; bottom: 5px; }
+    .card .acts button { width: 28px; height: 28px; }
+    .card .tag { font-size: 9px; }
+  }
 </style>
 </head>
 <body>
@@ -224,15 +253,14 @@
   <div class="wrap">
     <div class="top">
       <div class="logo" id="logo"><b>LC</b> Deals</div>
-      <div class="search listonly"><i class="mdi mdi-magnify"></i><input id="q" type="search" placeholder="Buscar jogo ou gift card…" autocomplete="off"></div>
+      <div class="search listonly"><i class="mdi mdi-magnify"></i><input id="q" type="search" aria-label="Buscar jogo ou gift card" placeholder="Buscar…" autocomplete="off"></div>
       <select id="sort" class="btn listonly" aria-label="Ordenar">
-        <option value="hot">Destaques</option>
+        <option value="hot">Relevância</option>
         <option value="lowest">Menor preço histórico</option>
         <option value="price">Preço: mais baixo</option>
         <option value="price_desc">Preço: mais alto</option>
         <option value="discount">Maior desconto</option>
         <option value="metascore">Metascore</option>
-        <option value="wanted">Mais procurados</option>
         <option value="new">Novidades</option>
         <option value="ending">Acabando em breve</option>
         <option value="az">A–Z</option>
@@ -245,6 +273,9 @@
     <div class="listonly">
       <div class="tabs" id="tabs">
         <button class="tab on" data-tab="deals">Ofertas</button>
+        <button class="tab" data-tab="featured">Grandes ofertas</button>
+        <button class="tab" data-tab="best">Mais vendidos</button>
+        <button class="tab" data-tab="wanted">Mais caçados</button>
         <button class="tab" data-tab="free">Grátis</button>
         <button class="tab" data-tab="gift">Gift cards</button>
         <button class="tab" data-tab="bundle">Bundles</button>
@@ -341,19 +372,20 @@ const STORES = {
 const PC_STORES = ['steam', 'epic', 'nuuvem', 'instant_gaming', 'loaded', 'humble', 'outras'];
 const PLATFORMS = {
   switch: { mask: 'img/platforms/switch-mask.png',      w: 99, h: 22, color: '#e60012', title: 'Nintendo Switch' },
+  switch2: { text: 'Switch 2', color: '#e60012', title: 'Nintendo Switch 2' },
   ps:     { mask: 'img/platforms/playstation-mask.svg', w: 94, h: 17, color: '#0070d1', title: 'PlayStation' },
   xbox:   { emblem: 'img/platforms/xbox-emblem.png', mask: 'img/platforms/xbox-word-mask.png', w: 46, h: 14, color: '#2ea043', title: 'Xbox' },
   pc:     { img: 'img/pc-game.png', color: '#8b5cf6', title: 'PC' },
 };
-const PLATFORM_LABEL = { switch: 'Switch', ps: 'PlayStation', xbox: 'Xbox', pc: 'PC', giftcard: 'Gift card' };
-const PLATFORM_SOURCE = { switch: 'nintendo', xbox: 'xbox', ps: 'playstation' };
+const PLATFORM_LABEL = { switch: 'Switch', switch2: 'Switch 2', ps: 'PlayStation', xbox: 'Xbox', pc: 'PC', giftcard: 'Gift card' };
+const PLATFORM_SOURCE = { switch: 'nintendo', switch2: 'nintendo', xbox: 'xbox', ps: 'playstation' };
 const SOURCE_NAMES = { itad: 'PC (Steam, Epic, Nuuvem, Humble)', epic_free: 'Epic grátis', xbox: 'Xbox', nintendo: 'Nintendo', playstation: 'PlayStation', nuuvem_gift: 'Gift cards Nuuvem', instant_gaming: 'Instant Gaming', loaded: 'Loaded (antiga CDKeys)', meta: 'Metascore e mais procurados' };
 const PRICE_OPTS = [['', 'Qualquer'], ['10', 'Até R$ 10'], ['25', 'Até R$ 25'], ['50', 'Até R$ 50'], ['100', 'Até R$ 100'], ['200', 'Até R$ 200']];
 const OFF_OPTS = [[0, 'Qualquer'], [30, '30%+'], [50, '50%+'], [75, '75%+'], [90, '90%+']];
 const MC_OPTS = [[0, 'Qualquer'], [70, '70+'], [80, '80+'], [90, '90+']];
 const PAGE = 60;
 
-const state = { tab: 'deals', platform: 'all', store: 'all', q: '', sort: 'hot', maxPrice: '', minOff: 0, minMc: 0, dlc: false, hideOwned: true, shown: PAGE,
+const state = { tab: 'deals', platform: 'all', store: 'all', q: '', sort: 'hot', maxPrice: '', minOff: 0, minMc: 0, dlc: false, hideOwned: false, shown: PAGE,
   giftType: 'all', region: (() => { try { return localStorage.getItem('lc_region') || 'br'; } catch { return 'br'; } })() };
 const GIFT_TYPES = [
   ['all', 'Todos os tipos', 'mdi-gift-outline', ''],
@@ -373,7 +405,12 @@ const REGIONS = [['br', 'Brasil'], ['us', 'Estados Unidos'], ['eu', 'Europa'], [
 let rows = [];
 let meta = new Map();   // game_key -> { m: metascore, w: desejos }
 let dlcLoaded = false;
+let dlcRequest = null;
 let groups = [];
+let ranks = new Map();
+const official = () => ['featured', 'best'].includes(state.tab);
+const dealsTab = () => ['deals', 'wanted', 'featured', 'best'].includes(state.tab);
+const current = r => !r.expires_at || (r._end ??= Date.parse(r.expires_at)) > Date.now();
 let runs = [];
 let runsBySource = {};
 let hiddenByRegion = 0;
@@ -492,44 +529,61 @@ async function loadData() {
     $('summary').textContent = 'Falta colar a chave anon do Supabase no arquivo config.js.';
     return;
   }
-  if (!sb) sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
   try {
-    const [deals, r] = await Promise.all([
-      fetchAll('deals', COLS, q => q.neq('category', 'dlc')),
+    if (!sb) sb = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+    const [deals, r, info] = await Promise.all([
+      fetchAll('deals', COLS, q => q.or('category.neq.dlc,store.eq.nintendo')),
       sb.from('sync_runs').select('*'),
+      fetchAll('game_meta', 'game_key,metascore,waitlisted', q => q.or('metascore.not.is.null,waitlisted.gt.0'), 'game_key')
+        .catch(e => { console.warn('Notas indisponíveis', e); return []; }),
     ]);
-    rows = deals;
-    runs = r.data || [];
+    if (r.error) throw r.error;
+    // A consulta de gift cards da Nuuvem pode estar indisponível no Actions.
+    // Não anuncie preços antigos como atuais.
+    const noCards = r.data?.some(unavailable);
+    rows = deals.filter(row => current(row) && !(noCards && row.store === 'nuuvem' && row.category === 'gift_card'));
+    meta = new Map(info.map(x => [x.game_key, { m: x.metascore, w: x.waitlisted }]));
+    ranks = LCRanking.lists(r.data?.find(x => x.source === 'nintendo_lists')?.message);
+    runs = (r.data || []).filter(x => x.source !== 'nintendo_lists');
     runsBySource = Object.fromEntries(runs.map(x => [x.source, x]));
     dlcLoaded = false;
-    if (state.dlc) await loadDlc();
+    if (state.dlc || ['wishlist','collection'].includes(state.tab)) await loadDlc();
   } catch (e) {
     $('summary').textContent = 'Erro ao ler o Supabase: ' + (e.message || e);
+    const retry = document.createElement('button');
+    retry.className = 'link'; retry.textContent = 'Tentar novamente';
+    retry.onclick = () => { retry.disabled = true; loadData(); };
+    $('summary').append(retry);
     return;
   }
   apply();
   renderSettings();
-  // Notas e popularidade (tabela opcional): carrega depois, sem travar a tela
-  fetchAll('game_meta', 'game_key,metascore,waitlisted', q => q, 'game_key')
-    .then(list => { meta = new Map(list.map(x => [x.game_key, { m: x.metascore, w: x.waitlisted }])); apply(false); })
-    .catch(() => { /* tabela ainda não criada */ });
+  if (refreshInfo && !refreshInfo.error) setRefreshUI(refreshInfo);
 }
 
 async function loadDlc() {
   if (dlcLoaded || !sb) return;
+  if (dlcRequest) return dlcRequest;
   $('summary').textContent = 'Carregando DLCs…';
-  try { rows.push(...await fetchAll('deals', COLS, q => q.eq('category', 'dlc'))); dlcLoaded = true; }
-  catch (e) { console.warn(e); }
+  dlcRequest = fetchAll('deals', COLS, q => q.eq('category', 'dlc').neq('store', 'nintendo'))
+    .then(list => { rows.push(...list.filter(current)); dlcLoaded = true; })
+    .catch(() => { state.dlc = false; toast('Não foi possível carregar os DLCs. Tente novamente.'); })
+    .finally(() => { dlcRequest = null; });
+  return dlcRequest;
 }
 
 // ---------- filtros ----------
 function rowPasses(r, ignore = '') {
-  if (!state.dlc && r.category === 'dlc') return false;
+  if (!current(r)) return false;
+  if (!official() && !state.dlc && r.category === 'dlc' && !['wishlist','collection'].includes(state.tab)) return false;
   if (ignore !== 'platform' && state.platform !== 'all' && platformOf(r) !== state.platform) return false;
   if (ignore !== 'platform' && ignore !== 'store' && state.store !== 'all' && r.store !== state.store) return false;
-  if (state.maxPrice !== '' && Number(r.discount_price) > Number(state.maxPrice)) return false;
-  if (state.minOff && Number(r.discount_pct || 0) < state.minOff) return false;
+  if (!['free','wishlist','collection'].includes(state.tab) && state.maxPrice !== '' && Number(r.discount_price) > Number(state.maxPrice)) return false;
+  if (dealsTab() && state.minOff && Number(r.discount_pct || 0) < state.minOff) return false;
   switch (state.tab) {
+    case 'featured': return !!ranks.get(r.id)?.featured && Number(r.discount_price) < Number(r.original_price);
+    case 'best': return !!ranks.get(r.id)?.best;
+    case 'wanted': return (r.category === 'game_deal' || r.category === 'dlc') && meta.get(r.game_key)?.w > 0;
     case 'deals': return r.category === 'game_deal' || r.category === 'dlc';
     case 'free': return r.category === 'free_game' || r.category === 'free_upcoming';
     case 'gift':
@@ -541,13 +595,14 @@ function rowPasses(r, ignore = '') {
       }
       return true;
     case 'bundle': return r.category === 'bundle';
+    case 'wishlist': return Object.hasOwn(wishlist, groupKey(r));
+    case 'collection': return !!collection[groupKey(r)];
     default: return true;
   }
 }
 const groupKey = r => (r.category === 'bundle' || r.category === 'gift_card' ? r.id : r.game_key || r.id);
 
 function apply(resetScroll = true) {
-  if (state.store !== 'all' && !rows.some(r => r.store === state.store && rowPasses(r, 'store'))) state.store = 'all';
   buildPlatforms();
   buildGiftbar();
   updateFiltersBadge();
@@ -556,8 +611,8 @@ function apply(resetScroll = true) {
   for (const r of rows) {
     if (!rowPasses(r)) continue;
     if (q && !(r.game_key.includes(q) || norm(r.title).includes(q))) continue;
-    const k = groupKey(r);
-    if (!map.has(k)) map.set(k, { key: k, offers: [] });
+    const k = official() ? r.id : groupKey(r);
+    if (!map.has(k)) map.set(k, { key: groupKey(r), offers: [] });
     map.get(k).offers.push(r);
   }
   groups = [...map.values()].map(g => {
@@ -568,27 +623,26 @@ function apply(resetScroll = true) {
     const mt = meta.get(g.key);
     g.mc = mt?.m ?? null;
     g.want = mt?.w ?? null;
+    g.position = ranks.get(g.best.id)?.[state.tab];
+    g.score = LCRanking.score(g, ranks);
     return g;
   }).filter(g => {
-    if (state.tab === 'wishlist') return g.key in wishlist;
-    if (state.tab === 'collection') return !!collection[g.key];
-    if (state.hideOwned && collection[g.key]) return false;
-    if (state.sort === 'lowest' && !g.lowest) return false;
-    if (state.minMc && !(g.mc >= state.minMc)) return false;
+    if (dealsTab() && state.hideOwned && collection[g.key]) return false;
+    if (dealsTab() && state.minMc && !(g.mc >= state.minMc)) return false;
     return true;
   });
 
   const price = g => Number(g.best.discount_price);
-  const hot = (a, b) => (b.lowest - a.lowest) || (b.maxOff - a.maxOff) || (price(a) - price(b));
+  const hot = (a, b) => b.score - a.score || a.best.title.localeCompare(b.best.title, 'pt-BR');
   const nullsLast = (va, vb) => (va == null) - (vb == null) || (vb ?? 0) - (va ?? 0);
   const by = {
-    hot,
-    lowest: (a, b) => (b.maxOff - a.maxOff) || (price(a) - price(b)),
+    hot: official() ? (a, b) => a.position - b.position
+      : state.tab === 'wanted' ? (a, b) => b.want - a.want || hot(a, b) : hot,
+    lowest: (a, b) => (b.lowest - a.lowest) || hot(a, b),
     price: (a, b) => price(a) - price(b),
     price_desc: (a, b) => price(b) - price(a),
     discount: (a, b) => b.maxOff - a.maxOff,
     metascore: (a, b) => nullsLast(a.mc, b.mc) || hot(a, b),
-    wanted: (a, b) => nullsLast(a.want, b.want) || hot(a, b),
     new: (a, b) => new Date(b.best.first_seen_at) - new Date(a.best.first_seen_at),
     ending: (a, b) => (new Date(a.best.expires_at || '9999-12-31')) - (new Date(b.best.expires_at || '9999-12-31')),
     az: (a, b) => a.best.title.localeCompare(b.best.title, 'pt-BR'),
@@ -603,7 +657,8 @@ function apply(resetScroll = true) {
     for (const r of rows) if (rowPasses(r, 'region') && !shown.has(groupKey(r))) other.add(groupKey(r));
     hiddenByRegion = other.size;
   }
-  if (resetScroll) state.shown = PAGE;
+  if (state.tab === 'wanted' && state.sort === 'hot') groups.forEach((g, i) => g.position = i + 1);
+  if (resetScroll) { state.shown = PAGE; window.scrollTo(0, 0); }
   render();
 }
 
@@ -616,8 +671,7 @@ function mcTag(score) {
 
 function cardHTML(g, i = 99) {
   const r = g.best;
-  const free = Number(r.discount_price) === 0;
-  const stores = [...new Set(g.offers.map(o => o.store))];
+  const free = r.discount_price != null && Number(r.discount_price) === 0;
   const plats = [...new Set(g.offers.map(o => o.platform))].filter(p => p !== 'giftcard');
   const target = wishlist[g.key];
   const hitTarget = target != null && Number(r.discount_price) <= Number(target);
@@ -625,27 +679,30 @@ function cardHTML(g, i = 99) {
   if (r.category === 'free_upcoming') badge = `<span class="badge b-soon">GRÁTIS ${esc(until(r.expires_at))}</span>`;
   else if (free) badge = '<span class="badge b-free">GRÁTIS</span>';
   else if (r.discount_pct > 0) badge = `<span class="badge b-off">-${r.discount_pct}%</span>`;
-  const low = g.lowest ? '<span class="badge b-low">MENOR PREÇO</span>' : '';
+  if (g.position) badge += `<span class="badge b-rank">#${g.position}</span>`;
+  const low = r.is_lowest_ever && Number(r.discount_price) < Number(r.original_price) ? '<span class="badge b-low">MENOR PREÇO</span>' : '';
   const inWish = g.key in wishlist; const owned = !!collection[g.key];
   const acts = `<div class="acts">
       <button data-act="wish" data-key="${esc(g.key)}" class="w ${inWish ? 'on' : ''}" title="Wishlist" aria-label="Wishlist"><i class="mdi ${inWish ? 'mdi-heart' : 'mdi-heart-outline'}"></i></button>
       <button data-act="coll" data-key="${esc(g.key)}" class="c ${owned ? 'on' : ''}" title="Já tenho" aria-label="Coleção"><i class="mdi ${owned ? 'mdi-check-circle' : 'mdi-gamepad-variant-outline'}"></i></button>
     </div>`;
-  return `<article class="card ${inWish ? 'wish' : ''} ${hitTarget ? 'target' : ''}" data-key="${esc(g.key)}">
-    ${thumbHTML(r, badge + low + acts, { eager: i < 10 })}
+  return `<article class="card ${inWish ? 'wish' : ''} ${hitTarget ? 'target' : ''}" data-key="${esc(g.key)}" data-row="${esc(r.id)}">
+    ${thumbHTML(r, badge + acts, { eager: i < 10 })}
     <div class="body">
       <div class="title">${esc(r.title)}</div>
       <div class="meta">
-        ${mcTag(g.mc)}
-        ${stores.map(s => `<span class="tag" style="background:${storeInfo(s).color};color:#fff">${esc(storeInfo(s).label)}</span>`).join('')}
-        ${plats.map(p => `<span class="tag">${esc(PLATFORM_LABEL[p] || p)}</span>`).join('')}
+        ${low}${mcTag(g.mc)}
+        ${r.category === 'dlc' ? '<span class="tag">DLC</span>' : ''}
+        ${state.tab === 'wanted' ? `<span class="tag interest">♥ ${num(g.want)} desejam</span>` : ''}
+        <span class="tag" style="background:${storeInfo(r.store).color};color:#fff">${esc(storeInfo(r.store).label)}</span>
+        ${plats.map(p => `<span class="tag ${p === 'switch2' ? 'sw2' : ''}">${esc(PLATFORM_LABEL[p] || p)}</span>`).join('')}
       </div>
       <div class="price">
         <span class="now">${brl(r.discount_price)}</span>
         ${r.original_price && Number(r.original_price) > Number(r.discount_price) ? `<span class="was">${brl(r.original_price)}</span>` : ''}
         ${r.currency && r.currency !== 'BRL' ? '<span class="approx" title="Convertido de outra moeda">≈</span>' : ''}
       </div>
-      ${g.offers.length > 1 ? `<div class="more">+${g.offers.length - 1} oferta(s) em outras lojas</div>` : ''}
+      ${g.offers.length > 1 ? `<div class="more">${esc(PLATFORM_LABEL[r.platform] || r.platform)} · +${g.offers.length - 1} ${g.offers.length === 2 ? 'oferta' : 'ofertas'}</div>` : ''}
     </div>
   </article>`;
 }
@@ -653,11 +710,11 @@ function cardHTML(g, i = 99) {
 function activeFilterChips() {
   const out = [];
   if (state.store !== 'all') out.push(['store', storeInfo(state.store).label]);
-  if (state.maxPrice !== '') out.push(['maxPrice', `Até R$ ${state.maxPrice}`]);
-  if (state.minOff) out.push(['minOff', `${state.minOff}%+ desconto`]);
-  if (state.minMc) out.push(['minMc', `Metascore ${state.minMc}+`]);
-  if (state.dlc) out.push(['dlc', 'Com DLCs']);
-  if (!state.hideOwned) out.push(['hideOwned', 'Mostrando os que já tenho']);
+  if (!['free','wishlist','collection'].includes(state.tab) && state.maxPrice !== '') out.push(['maxPrice', `Até R$ ${state.maxPrice}`]);
+  if (dealsTab() && state.minOff) out.push(['minOff', `${state.minOff}%+ desconto`]);
+  if (dealsTab() && state.minMc) out.push(['minMc', `Metascore ${state.minMc}+`]);
+  if (!official() && dealsTab() && state.dlc) out.push(['dlc', 'Com DLCs']);
+  if (dealsTab() && state.hideOwned) out.push(['hideOwned', 'Ocultando os que já tenho']);
   return out;
 }
 
@@ -666,13 +723,22 @@ function render() {
   const total = groups.length;
   const chips = activeFilterChips().map(([k, l]) => `<span class="active-f">${esc(l)}<button data-clear="${k}" aria-label="Remover filtro">×</button></span>`).join('');
   let note = '';
+  if (official()) {
+    const url = state.tab === 'best' ? 'games/best-sellers' : 'sales-and-deals';
+    note = ` · <a target="_blank" rel="noopener" href="https://www.nintendo.com/pt-br/store/${url}/">Nintendo Brasil ↗</a>`;
+    if (state.tab === 'best') note += ' · inclui jogos sem desconto';
+    if (runsBySource.nintendo) note += ' · ' + (runsBySource.nintendo.ok ? 'atualizado há ' + ago(runsBySource.nintendo.ran_at) : 'falha na atualização, exibindo a última lista disponível');
+  } else if (state.tab === 'wanted') note = ' · ofertas por número de desejos no IsThereAnyDeal';
+  else if (state.tab === 'deals' && state.sort === 'hot') note = ' · popularidade, notas e destaque na eShop';
   if ((state.sort === 'metascore' || state.minMc) && meta.size === 0) note = ' · as notas ainda não foram coletadas';
+  if (state.tab === 'gift' && runs.some(unavailable)) note += ' · <a href="https://www.nuuvem.com/br-pt/catalog/search/gift%20card" target="_blank" rel="noopener">Consultar cartões da Nuuvem na loja ↗</a>';
   const more = hiddenByRegion ? `<button class="link" data-region="all">+${num(hiddenByRegion)} de outras regiões (EUA, Europa…)</button>` : '';
   $('summary').innerHTML = `<span>${num(total)} ${total === 1 ? 'item' : 'itens'}${note}</span>${chips}${more}`;
   if (!total) {
     let msg = 'Nada encontrado com esses filtros.';
-    if (state.tab === 'wishlist') msg = 'Sua wishlist está vazia. Toque no coração de um jogo.';
-    else if (state.tab === 'collection') msg = 'Nenhum jogo marcado como "já tenho".';
+    if (official() && !ranks.size) msg = 'Aguardando a sincronização das listas da Nintendo Brasil.';
+    else if (state.tab === 'wishlist') msg = Object.keys(wishlist).length ? 'Nenhuma oferta da wishlist disponível nesta seleção.' : 'Sua wishlist está vazia. Toque no coração de um jogo.';
+    else if (state.tab === 'collection') msg = Object.keys(collection).length ? 'Nenhuma oferta da coleção disponível nesta seleção.' : 'Nenhum jogo marcado como "já tenho".';
     else {
       const run = runsBySource[PLATFORM_SOURCE[state.platform]];
       if (run && !run.ok) msg = `A coleta de ${esc(PLATFORMS[state.platform].title)} falhou na última execução: ${esc(run.message || 'sem detalhes')}`;
@@ -701,12 +767,14 @@ function buildPlatforms() {
   const total = Object.values(pc).reduce((a, b) => a + b, 0);
   let html = `<button class="pchip all ${state.platform === 'all' ? 'on' : ''}" data-platform="all">Todas<small>${num(total)}</small></button>`;
   for (const [k, p] of Object.entries(PLATFORMS)) {
+    if (official() && !k.startsWith('switch')) continue;
+    if (!pc[k] && k !== state.platform) continue;
     const n = pc[k] || 0;
     const isPc = k === 'pc';
     const st = isPc && state.platform === 'pc' && state.store !== 'all' ? storeInfo(state.store) : null;
     const lbl = !st ? '' : st.logo ? `<img class="cl" src="${st.logo}" alt="${esc(st.label)}">` : `<span class="lbl">${esc(st.label)}</span>`;
-    const ico = p.img ? `<img class="picon" src="${p.img}" alt="">`
-      : `${p.emblem ? `<img class="emblem" src="${p.emblem}" alt="">` : ''}<span class="mlogo" style="--m:url(${p.mask});width:${p.w}px;height:${p.h}px"></span>`;
+    const ico = p.text || (p.img ? `<img class="picon" src="${p.img}" alt="">`
+      : `${p.emblem ? `<img class="emblem" src="${p.emblem}" alt="">` : ''}<span class="mlogo" style="--m:url(${p.mask});width:${p.w}px;height:${p.h}px"></span>`);
     html += `<button class="pchip ${state.platform === k ? 'on' : ''} ${n ? '' : 'off'}" style="--c:${p.color}" title="${esc(p.title)}" aria-label="${esc(p.title)}" ${isPc ? 'data-pcmenu="1" aria-haspopup="menu"' : `data-platform="${k}"`}>${ico}${lbl}<small>${num(n)}</small>${isPc ? '<i class="mdi mdi-chevron-down caret"></i>' : ''}</button>`;
   }
   $('platforms').innerHTML = html;
@@ -756,16 +824,14 @@ function placePop(pop, anchor, alignRight = false) {
 function closePops() { document.querySelectorAll('.pop.open').forEach(p => p.classList.remove('open')); }
 
 function openPcMenu(anchor) {
-  const sc = countsBy(r => r.store, 'platform');
   const pcRows = rows.filter(r => platformOf(r) === 'pc' && rowPasses(r, 'platform'));
   const byStore = {}; pcRows.forEach(r => { byStore[r.store] = (byStore[r.store] || 0) + 1; });
   const pcTotal = pcRows.length;
-  const items = PC_STORES.filter(s => byStore[s] || s !== 'outras');
+  const items = PC_STORES.filter(s => byStore[s] || s === state.store);
   $('pcMenu').innerHTML = `
     <button class="mitem ${state.platform === 'pc' && state.store === 'all' ? 'on' : ''}" data-pcstore="all"><img class="picon" src="${PLATFORMS.pc.img}" alt="">Todas as lojas<small>${num(pcTotal)}</small></button>
     <div class="msep"></div>
     ${items.map(s => `<button class="mitem ${state.platform === 'pc' && state.store === s ? 'on' : ''} ${byStore[s] ? '' : 'off'}" data-pcstore="${s}">${storeLogo(s)}<small>${num(byStore[s] || 0)}</small></button>`).join('')}`;
-  void sc;
   placePop($('pcMenu'), anchor);
 }
 
@@ -775,11 +841,11 @@ function pillRow(name, opts, current) {
 function renderFilters() {
   $('filtersPanel').innerHTML = `
     <h4>Preço</h4>${pillRow('maxPrice', PRICE_OPTS, state.maxPrice)}
-    <h4>Desconto mínimo</h4>${pillRow('minOff', OFF_OPTS, state.minOff)}
-    <h4>Metascore mínimo</h4>${pillRow('minMc', MC_OPTS, state.minMc)}
-    <h4>Mostrar</h4>
-    <label class="switch">Incluir DLCs e expansões<input type="checkbox" data-f="dlc" ${state.dlc ? 'checked' : ''}></label>
-    <label class="switch">Esconder jogos que já tenho<input type="checkbox" data-f="hideOwned" ${state.hideOwned ? 'checked' : ''}></label>
+    ${dealsTab() ? `<h4>Desconto mínimo</h4>${pillRow('minOff', OFF_OPTS, state.minOff)}
+    <h4>Metascore mínimo</h4>${pillRow('minMc', MC_OPTS, state.minMc)}` : ''}
+    ${dealsTab() ? '<h4>Mostrar</h4>' : ''}
+    ${!official() && dealsTab() ? `<label class="switch">Incluir DLCs e expansões<input type="checkbox" data-f="dlc" ${state.dlc ? 'checked' : ''}></label>` : ''}
+    ${dealsTab() ? `<label class="switch">Esconder jogos que já tenho<input type="checkbox" data-f="hideOwned" ${state.hideOwned ? 'checked' : ''}></label>` : ''}
     <div class="foot"><button class="link" data-f="reset">Limpar filtros</button><button class="link" data-f="close">Pronto</button></div>`;
 }
 function updateFiltersBadge() {
@@ -790,6 +856,13 @@ function updateFiltersBadge() {
 // ---------- abas ----------
 function setTab(tab) {
   state.tab = tab;
+  $('filtersBtn').hidden = ['free','wishlist','collection'].includes(tab);
+  if (official() && !state.platform.startsWith('switch')) state.platform = state.store = 'all';
+  if (!dealsTab()) state.platform = state.store = 'all';
+  state.sort = $('sort').value = 'hot';
+  $('sort').options[0].textContent = official() ? 'Ordem eShop' : tab === 'wanted' ? 'Mais desejados' : 'Relevância';
+  for (const option of $('sort').options) option.hidden = !dealsTab() && ['lowest','metascore','discount'].includes(option.value);
+  if (['wishlist','collection'].includes(tab) && !dlcLoaded) loadDlc().then(() => apply(false));
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   showSettings(false);
   apply();
@@ -800,8 +873,10 @@ function updateCounts() {
 }
 
 // ---------- detalhes do jogo ----------
-function openDetails(key) {
-  const offers = rows.filter(r => groupKey(r) === key).sort((a, b) => Number(a.discount_price) - Number(b.discount_price));
+function openDetails(key, rowId = $('sheet').dataset.row) {
+  $('sheet').dataset.row = rowId || '';
+  const offers = rows.filter(r => groupKey(r) === key && current(r)).sort((a, b) =>
+    (b.id === rowId) - (a.id === rowId) || Number(a.discount_price) - Number(b.discount_price));
   if (!offers.length) return;
   const r = offers[0];
   const target = wishlist[key];
@@ -844,16 +919,21 @@ function showSettings(on) {
 }
 window.addEventListener('popstate', () => showSettings(location.hash === '#config'));
 
+const unavailable = r => r.source === 'nuuvem_gift' && !r.ok && /HTTP 403/.test(r.message);
+function statusDot(running) {
+  const state = running ? 'run' : runs.some(r => !r.ok && !unavailable(r)) ? 'bad' : runs.some(unavailable) ? 'warn' : '';
+  $('settingsDot').className = 'dot ' + state;
+}
 function renderSettings() {
   const order = ['itad', 'epic_free', 'nintendo', 'playstation', 'xbox', 'nuuvem_gift', 'instant_gaming', 'loaded', 'meta'];
   const list = [...runs].sort((a, b) => order.indexOf(a.source) - order.indexOf(b.source));
   $('storeStatus').innerHTML = list.length ? list.map(r => `
     <div class="srow">
-      <i class="mdi ${r.ok ? 'mdi-check-circle ok' : 'mdi-alert-circle bad'}" style="font-size:20px"></i>
+      <i class="mdi ${r.ok ? 'mdi-check-circle ok' : unavailable(r) ? 'mdi-alert-outline warn' : 'mdi-alert-circle bad'}" style="font-size:20px"></i>
       <span class="nm">${esc(SOURCE_NAMES[r.source] || r.source)}${!r.ok && r.message ? `<span class="msg">${esc(r.message)}</span>` : ''}</span>
-      <span class="ct">${r.ok ? `${num(r.count)} itens` : 'falhou'}${r.ok && /^tempo: \d+s$/.test(r.message || '') ? ` · ${fmtSecs(+r.message.match(/\d+/)[0])}` : ''} · há ${ago(r.ran_at)}</span>
+      <span class="ct">${r.ok ? `${num(r.count)} itens` : unavailable(r) ? 'indisponível' : 'falhou'}${r.ok && /^tempo: \d+s$/.test(r.message || '') ? ` · ${fmtSecs(+r.message.match(/\d+/)[0])}` : ''} · há ${ago(r.ran_at)}</span>
     </div>`).join('') : '<p>Nenhuma coleta registrada ainda.</p>';
-  $('settingsDot').className = 'dot' + (refreshInfo?.running ? ' run' : runs.some(r => !r.ok) ? ' bad' : '');
+  statusDot(refreshInfo?.running);
   const t = (() => { try { return localStorage.getItem('lc_theme') || 'auto'; } catch { return 'auto'; } })();
   document.querySelectorAll('[data-theme-set]').forEach(b => b.classList.toggle('on', b.dataset.themeSet === t));
   $('dataInfo').textContent = `${Object.keys(wishlist).length} na wishlist · ${Object.keys(collection).length} na coleção`;
@@ -875,7 +955,7 @@ function setRefreshUI(j) {
   } else {
     btn.classList.remove('busy'); btn.disabled = false;
     $('runTxt').textContent = 'Atualizar agora';
-    $('runInfo').textContent = j.run ? `Última execução: há ${ago(j.run.updated_at)} — ${j.run.conclusion === 'success' ? 'concluída' : j.run.conclusion === 'failure' ? 'com erros' : j.run.conclusion || '—'} (${j.run.event === 'schedule' ? 'automática' : 'manual'}).` : '';
+    $('runInfo').textContent = j.run ? `Última execução: há ${ago(j.run.updated_at)} — ${j.run.conclusion === 'success' ? (runs.some(r => !r.ok) ? 'concluída com fontes indisponíveis' : 'concluída') : j.run.conclusion === 'failure' ? 'com erros' : j.run.conclusion || '—'} (${j.run.event === 'schedule' ? 'automática' : 'manual'}).` : '';
   }
   $('runLink').hidden = !j.run?.url;
   if (j.run?.url) $('runLink').href = j.run.url;
@@ -883,7 +963,7 @@ function setRefreshUI(j) {
     const ic = x.status !== 'completed' ? (x.status === 'in_progress' ? 'mdi-loading mdi-spin run' : 'mdi-clock-outline') : x.conclusion === 'success' ? 'mdi-check-circle ok' : x.conclusion === 'skipped' ? 'mdi-minus-circle' : 'mdi-alert-circle bad';
     return `<div class="srow"><i class="mdi ${ic}" style="font-size:18px"></i><span class="nm">${esc(JOB_NAMES[x.name] || x.name)}</span></div>`;
   }).join('') : '';
-  $('settingsDot').className = 'dot' + (j.running ? ' run' : runs.some(r => !r.ok) ? ' bad' : '');
+  statusDot(j.running);
 }
 
 async function checkRefresh() {
@@ -894,15 +974,20 @@ async function checkRefresh() {
     if (!r.ok) throw new Error(j.error || r.status);
     setRefreshUI(j);
     if (j.running) { wasRunning = true; refreshPoll = setTimeout(checkRefresh, 15000); }
-    else if (wasRunning) { wasRunning = false; toast('Ofertas atualizadas! Recarregando…'); await loadData(); }
+    else if (wasRunning) { wasRunning = false; toast(j.run?.conclusion === 'success' ? 'Coleta concluída. Recarregando…' : 'Coleta com falhas. Confira as lojas nas configurações.'); await loadData(); }
   } catch (e) {
     refreshInfo = { error: String(e.message || e) };
-    $('runInfo').textContent = 'O botão ainda não está configurado: falta o GITHUB_TOKEN na Vercel (veja o LEIA-ME).';
+    $('runInfo').textContent = 'Não foi possível consultar a atualização. ' + refreshInfo.error;
+    $('runBtn').disabled = false;
+    $('runBtn').classList.remove('busy');
+    $('runTxt').textContent = 'Tentar novamente';
+    if (wasRunning) refreshPoll = setTimeout(checkRefresh, 30000);
   }
 }
 
 $('runBtn').addEventListener('click', async () => {
-  if (refreshInfo?.error) return toast('Falta configurar o GITHUB_TOKEN na Vercel (veja o LEIA-ME).', 6000);
+  if (refreshInfo?.error) await checkRefresh();
+  if (refreshInfo?.error) return toast(refreshInfo.error, 6000);
   if (refreshInfo?.running) return;
   const btn = $('runBtn');
   btn.classList.add('busy'); btn.disabled = true; $('runTxt').textContent = 'Iniciando…';
@@ -970,7 +1055,7 @@ document.addEventListener('click', e => {
   if (f && f.tagName !== 'INPUT') {
     const k = f.dataset.f;
     if (k === 'close') return closePops();
-    if (k === 'reset') { Object.assign(state, { maxPrice: '', minOff: 0, minMc: 0, dlc: false, hideOwned: true }); }
+    if (k === 'reset') { Object.assign(state, { maxPrice: '', minOff: 0, minMc: 0, dlc: false, hideOwned: false }); }
     else if (k === 'maxPrice') state.maxPrice = f.dataset.v;
     else state[k] = Number(f.dataset.v);
     renderFilters(); return apply();
@@ -986,7 +1071,7 @@ document.addEventListener('click', e => {
     const k = clr.dataset.clear;
     if (k === 'store') state.store = 'all';
     else if (k === 'maxPrice') state.maxPrice = '';
-    else if (k === 'hideOwned') state.hideOwned = true;
+    else if (k === 'hideOwned') state.hideOwned = false;
     else if (k === 'dlc') state.dlc = false;
     else state[k] = 0;
     return apply();
@@ -1011,7 +1096,7 @@ document.addEventListener('click', e => {
   }
   if (t.dataset.tab) return setTab(state.tab === t.dataset.tab && (t.dataset.tab === 'wishlist' || t.dataset.tab === 'collection') ? 'deals' : t.dataset.tab);
   if (t.dataset.platform) { state.platform = t.dataset.platform; state.store = 'all'; return apply(); }
-  if (t.classList.contains('card')) openDetails(t.dataset.key);
+  if (t.classList.contains('card')) openDetails(t.dataset.key, t.dataset.row);
 });
 document.addEventListener('change', async e => {
   const k = e.target.dataset?.f;
@@ -1034,6 +1119,13 @@ new IntersectionObserver(entries => { if (entries[0].isIntersecting) renderMore(
 
 applyThemeIcon();
 updateCounts();
+setInterval(() => {
+  if (!document.hidden && rows.some(r => !current(r))) {
+    rows = rows.filter(current);
+    if ($('modal').classList.contains('open')) $('modal').classList.remove('open');
+    apply(false);
+  }
+}, 60000);
 if (location.hash === '#config') showSettings(true);
 loadData();
 checkRefresh();

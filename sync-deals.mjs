@@ -20,6 +20,10 @@ import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright-extra';
 import stealth from 'puppeteer-extra-plugin-stealth';
 import fs from 'node:fs';
+import { nintendoCatalog } from './lib/nintendo.mjs';
+import { nuuvemCards } from './lib/nuuvem.mjs';
+import { request } from './lib/http.mjs';
+import { diffSnapshot } from './lib/snapshot.mjs';
 
 chromium.use(stealth());
 
@@ -98,24 +102,7 @@ function classifyGiftCard(title) {
 }
 
 async function fetchJson(url, opts = {}, tries = 3) {
-  let lastErr;
-  for (let i = 0; i < tries; i++) {
-    try {
-      const res = await fetch(url, { ...opts, headers: { 'User-Agent': UA, Accept: 'application/json', ...(opts.headers || {}) } });
-      if (res.status === 429) {
-        const wait = Number(res.headers.get('retry-after') || 10) * 1000;
-        console.log(`   429 (limite), esperando ${wait / 1000}s...`);
-        await sleep(wait);
-        continue;
-      }
-      if (!res.ok) throw new Error(`HTTP ${res.status} em ${url.split('?')[0]}`);
-      return await res.json();
-    } catch (e) {
-      lastErr = e;
-      await sleep(1000 * (i + 1));
-    }
-  }
-  throw lastErr;
+  return request(url, { ...opts, headers: { 'User-Agent': UA, Accept: 'application/json', ...opts.headers } }, tries);
 }
 
 // Cotação para lojas que às vezes devolvem USD/EUR (Humble, Instant Gaming)
@@ -129,7 +116,7 @@ async function toBRL(amount, currency) {
     }
     if (rateCache[currency]) return { value: round2(amount * rateCache[currency]), currency: `${currency}>BRL` };
   } catch { /* segue sem converter */ }
-  return { value: amount, currency };
+  throw new Error('Cotação BRL indisponível para ' + currency);
 }
 
 function baseRow(source, fields) {
@@ -339,8 +326,7 @@ async function collectXboxApi() {
     let skip = 0;
     for (let p = 0; p < 30; p++) {
       const url = `https://reco-public.rec.mp.microsoft.com/channels/Reco/V8.0/Lists/Computed/Deal?Market=BR&Language=pt&ItemTypes=${type}&deviceFamily=Windows.Xbox&count=200&skipitems=${skip}`;
-      let j;
-      try { j = await fetchJson(url); } catch (e) { console.warn(`   xbox ${type}:`, e.message); break; }
+      const j = await fetchJson(url);
       const items = j?.Items || [];
       items.forEach(i => i.Id && ids.add(i.Id));
       const total = j?.PagingInfo?.TotalItems ?? 0;
@@ -354,8 +340,8 @@ async function collectXboxApi() {
   const rows = [];
   for (const group of chunk([...ids], 20)) {
     const url = `https://displaycatalog.mp.microsoft.com/v7.0/products?bigIds=${group.join(',')}&market=BR&languages=pt-br&MS-CV=DGU1mcuYo0WMMp+F.1`;
-    let j;
-    try { j = await fetchJson(url); } catch (e) { console.warn('   lote xbox falhou:', e.message); continue; }
+    const j = await fetchJson(url);
+    if (!Array.isArray(j?.Products)) throw new Error('Lote inválido da loja Xbox');
     for (const p of j?.Products || []) {
       const lp = p.LocalizedProperties?.[0] || {};
       let best = null;
@@ -546,124 +532,12 @@ function jsonCatcher(page, onJson) {
 }
 
 // ---------------------------------------------------------------------
-// 4) Nintendo — abre a página de promoções BR, clica em "Carregar mais"
-//    e captura os dados que o próprio site recebe
-// ---------------------------------------------------------------------
+// 4) Nintendo — catálogo paginado, vitrines e preços oficiais brasileiros
 async function collectNintendo() {
-  const page = await newPage();
-  const found = new Map();
-  const take = json => walk(json, o => {
-    if (o.nsuid && o.name && o.urlKey && o.prices && typeof o.prices === 'object') found.set(String(o.nsuid), o);
-  });
-  jsonCatcher(page, take);
-
-  await gotoFast(page, 'https://www.nintendo.com/pt-br/store/sales-and-deals/', { settle: 10000 })
-    .catch(e => console.warn('   nintendo goto:', e.message));
-  await acceptCookies(page);
-  const nextData = await page.$eval('#__NEXT_DATA__', el => el.textContent).catch(() => null);
-  if (nextData) { try { take(JSON.parse(nextData)); } catch { /* ignora */ } }
-  console.log(`   nintendo: ${found.size} itens na 1ª página`);
-
-  // Clica em "Carregue mais" até acabar (40 jogos por clique)
-  const cardSel = 'a[href*="/store/products/"]';
-  await loadMoreUntilDone(page, {
-    label: 'nintendo',
-    textRe: /carreg\w*\s+mais|load more/i,
-    count: async () => Math.max(found.size, await page.locator(cardSel).count().catch(() => 0)),
-    maxClicks: 200,
-  });
-
-  // Plano B: lê os cards que estão na tela (caso algum lote não tenha passado pela captura de dados)
-  const domCards = await page.evaluate((sel) => {
-    const out = []; const seen = new Set();
-    for (const a of document.querySelectorAll(sel)) {
-      const key = (a.getAttribute('href').match(/products\/([^/?#]+)/) || [])[1];
-      if (!key || seen.has(key)) continue;
-      let card = a;
-      for (let i = 0; i < 6 && card.parentElement && !/R\$\s*\d/.test(card.innerText || ''); i++) card = card.parentElement;
-      const text = card.innerText || '';
-      const prices = text.match(/R\$\s*\d[\d.,]*/g) || [];
-      if (prices.length < 2) continue;
-      seen.add(key);
-      const img = card.querySelector('img');
-      const title = (card.querySelector('h2, h3, [class*="title" i]')?.innerText || img?.alt || '').trim().split('\n')[0];
-      out.push({ key, title, prices, img: img ? (img.currentSrc || img.src) : null });
-    }
-    return out;
-  }, cardSel).catch(() => []);
-  const byKey = new Set([...found.values()].map(o => o.urlKey));
-  const extraDom = domCards.filter(c => !byKey.has(c.key) && c.title);
-  console.log(`   nintendo: ${found.size} pela captura, ${domCards.length} cards na tela, ${extraDom.length} extras pela tela`);
-
-  if (found.size < 100) await dump(page, 'nintendo');
-  await page.context().close();
-  if (found.size === 0) throw new Error('a página de promoções da Nintendo não entregou jogos (veja debug/nintendo.png)');
-
-  // Preço: se a página já veio em R$, usa direto. Se veio em dólar, consulta a API oficial BR.
-  const needBR = [...found.values()].filter(o => o.prices.currency !== 'BRL').map(o => String(o.nsuid));
-  const brPrices = new Map();
-  for (const group of chunk(needBR, 50)) {
-    try {
-      const j = await fetchJson(`https://api.ec.nintendo.com/v1/price?country=BR&lang=pt&ids=${group.join(',')}`);
-      for (const pr of j.prices || []) {
-        if (pr.discount_price && pr.sales_status === 'onsale') {
-          brPrices.set(String(pr.title_id), { regular: parseFloat(pr.regular_price?.raw_value), sale: parseFloat(pr.discount_price.raw_value), end: pr.discount_price.end_datetime });
-        }
-      }
-    } catch (e) { console.warn('   preço BR nintendo:', e.message); }
-    await sleep(200);
-  }
-
-  const rows = [];
-  for (const o of found.values()) {
-    let regular; let sale; let end = o.eshopDetails?.discountPriceEnd || null;
-    if (o.prices.currency === 'BRL') {
-      if (!o.prices.discounted) continue;
-      regular = o.prices.regularPrice; sale = o.prices.finalPrice;
-    } else {
-      const br = brPrices.get(String(o.nsuid));
-      if (!br) continue;
-      regular = br.regular; sale = br.sale; end = br.end || end;
-    }
-    if (regular == null || sale == null || !(sale < regular)) continue;
-    const pid = o.productImage?.publicId;
-    const img = pid
-      ? `https://assets.nintendo.com/image/upload/ar_16:9,b_auto:border,c_lpad/b_white/f_auto/q_auto/c_scale,w_480/${pid}`
-      : o.productImageSquare?.url || null;
-    const topCat = typeof o.topLevelCategory === 'string' ? o.topLevelCategory : `${o.topLevelCategory?.code || ''} ${o.topLevelCategory?.label || ''}`;
-    rows.push(baseRow('nintendo', {
-      id: `nintendo:${o.nsuid}`,
-      title: o.name,
-      store: 'nintendo',
-      platform: 'switch',
-      category: o.dlcType || /dlc|conte[uú]do|add-on|adicional/i.test(topCat) ? 'dlc' : 'game_deal',
-      original_price: regular,
-      discount_price: sale,
-      image_url: img,
-      deal_url: `https://www.nintendo.com/pt-br/store/products/${o.urlKey}/`,
-      expires_at: end,
-    }));
-  }
-  for (const c of extraDom) {
-    const nums = c.prices.map(parseMoney).filter(v => v != null).sort((x, y) => x - y);
-    const sale = nums[0]; const regular = nums[nums.length - 1];
-    if (!(sale < regular)) continue;
-    rows.push(baseRow('nintendo', {
-      id: `nintendo:${c.key}`,
-      title: c.title,
-      store: 'nintendo',
-      platform: 'switch',
-      category: 'game_deal',
-      original_price: regular,
-      discount_price: sale,
-      image_url: c.img && !c.img.startsWith('data:') ? c.img : null,
-      deal_url: `https://www.nintendo.com/pt-br/store/products/${c.key}/`,
-    }));
-  }
-  return rows;
+  const { rows, ranks } = await nintendoCatalog();
+  return { rows: rows.map(row => baseRow('nintendo', row)), ranks };
 }
 
-// ---------------------------------------------------------------------
 // 5) PlayStation — usa a mesma API (GraphQL) que a PS Store BR usa
 // ---------------------------------------------------------------------
 function walk(obj, fn, depth = 0) {
@@ -682,6 +556,7 @@ function psRowsFrom(json, seen) {
     const base = parseMoney(pr.basePrice);
     const sale = parseMoney(pr.discountedPrice);
     if (base == null || sale == null || !(sale < base)) return;
+    const end = pr.endTime && new Date(/^\d+$/.test(String(pr.endTime)) ? Number(pr.endTime) : pr.endTime);
     seen.add(o.id);
     const media = o.media || [];
     const img = (media.find(m => m.role === 'BACKGROUND') || media.find(m => m.role === 'GAMEHUB_COVER_ART') || media.find(m => m.role === 'MASTER') || media.find(m => m.type === 'IMAGE'))?.url;
@@ -695,7 +570,7 @@ function psRowsFrom(json, seen) {
       discount_price: sale,
       image_url: img ? `${img}?w=480` : null,
       deal_url: `https://store.playstation.com/pt-br/product/${o.id}`,
-      expires_at: pr.endTime ? new Date(Number(pr.endTime)).toISOString() : null,
+      expires_at: end && Number.isFinite(end.getTime()) ? end.toISOString() : null,
       currency: 'BRL',
     }));
   });
@@ -815,7 +690,7 @@ async function cardsToRows(cards, { source, store }) {
     const values = c.prices.map(p => ({ v: parseMoney(p), cur: p.includes('R$') ? 'BRL' : p.includes('€') ? 'EUR' : p.includes('£') ? 'GBP' : 'USD' })).filter(x => x.v != null);
     if (!values.length) continue;
     const cur = values[0].cur;
-    const nums = values.map(x => x.v).sort((a, b) => a - b);
+    const nums = values.filter(x => x.cur === cur).map(x => x.v).sort((a, b) => a - b);
     let sale = nums[0];
     let orig = nums.length > 1 ? nums[nums.length - 1] : (c.discount ? sale / (1 - c.discount / 100) : sale);
     const s = await toBRL(sale, cur);
@@ -838,24 +713,8 @@ async function cardsToRows(cards, { source, store }) {
 }
 
 async function collectNuuvemGiftCards() {
-  const page = await newPage();
-  const rows = [];
-  const terms = ['gift card', 'cartão presente', 'playstation store', 'xbox', 'nintendo eshop', 'steam'];
-  for (const t of terms) {
-    const url = `https://www.nuuvem.com/br-pt/catalog/search/${encodeURIComponent(t)}`;
-    try {
-      await gotoFast(page, url);
-      await page.mouse.wheel(0, 4000);
-      await sleep(1500);
-      const cards = await scrapeCards(page, /nuuvem\.com\/br-pt\/item\//);
-      const r = (await cardsToRows(cards, { source: 'nuuvem_gift', store: 'nuuvem' })).filter(x => x.category === 'gift_card');
-      console.log(`   nuuvem "${t}": ${cards.length} cards, ${r.length} gift cards`);
-      rows.push(...r);
-    } catch (e) { console.warn(`   nuuvem "${t}":`, e.message); }
-  }
-  if (rows.length === 0) await dump(page, 'nuuvem');
-  await page.context().close();
-  return rows;
+  const cards = (await nuuvemCards()).filter(c => classifyGiftCard(c.title).isGift);
+  return cardsToRows(cards, { source: 'nuuvem_gift', store: 'nuuvem' });
 }
 
 // Plataforma do gift card pela página onde ele aparece na Instant Gaming
@@ -1146,13 +1005,13 @@ async function collectMeta() {
   }
 
   // 2) Jogos de PC em oferta agora (o id do ITAD está dentro do id da oferta)
-  const deals = await selectAll('deals', 'id,discount_pct', q => q.eq('source', 'itad').like('id', '%:itad-%'));
+  const deals = await selectAll('deals', 'id,discount_pct', q => q.order('id').eq('source', 'itad').like('id', '%:itad-%'));
   const cut = new Map();
   for (const d of deals) { const id = d.id.split(':itad-')[1]; if (id) cut.set(id, Math.max(cut.get(id) || 0, d.discount_pct || 0)); }
   const ids = [...cut.keys()];
 
   // 3) Pula os que já têm nota buscada nos últimos 30 dias
-  const known = await selectAll('game_meta', 'itad_id,meta_fetched_at', q => q.not('meta_fetched_at', 'is', null));
+  const known = await selectAll('game_meta', 'itad_id,meta_fetched_at', q => q.order('game_key').not('meta_fetched_at', 'is', null));
   const cutoff = Date.now() - 30 * 864e5;
   const fresh = new Set(known.filter(k => Date.parse(k.meta_fetched_at) > cutoff).map(k => k.itad_id));
   // Metade da cota para os mais desejados, metade para os maiores descontos (os que aparecem em "Destaques")
@@ -1205,18 +1064,37 @@ const SOURCES = [
   { name: 'meta', label: 'Metascore e mais procurados', fn: collectMeta, timeout: 20 * 60e3, custom: true },
 ];
 
-async function save(rows) {
-  const unique = [...new Map(rows.filter(r => r.id && r.title && r.deal_url).map(r => [r.id, r])).values()];
-  for (const part of chunk(unique, 500)) {
+async function save(source, result) {
+  const rows = result.rows || result;
+  const previous = await selectAll('deals', '*', q => q.eq('source', source).order('id'));
+  const { count, changed, stale } = diffSnapshot(previous, rows);
+  for (const part of chunk(changed, 300)) {
     const { error } = await supabase.from('deals').upsert(part, { onConflict: 'id' });
-    if (error) throw new Error(`Supabase: ${error.message}`);
+    if (error) throw new Error('Supabase (ofertas): ' + error.message);
   }
-  return unique.length;
+  if (result.ranks) {
+    // Snapshot separado do status para que uma falha não apague a última
+    // ordem válida. Usa o esquema já instalado, sem migrar o banco em produção.
+    const { error } = await supabase.from('sync_runs').upsert({
+      source: 'nintendo_lists', message: JSON.stringify(result.ranks),
+      count, ok: true, ran_at: RUN_STARTED,
+    });
+    if (error) throw new Error('Supabase (vitrines): ' + error.message);
+  }
+  // Só após a gravação completa. Uma oferta sem alteração mantém last_seen_at.
+  for (const part of chunk(stale, 60)) {
+    const { error } = await supabase.from('deals').delete().eq('source', source)
+      .lt('last_seen_at', RUN_STARTED).in('id', part.map(r => r.id));
+    if (error) throw new Error('Supabase (limpeza): ' + error.message);
+  }
+  console.log(`   ${changed.length} novas/alteradas, ${stale.length} removidas`);
+  return count;
 }
 
 async function main() {
   console.log(`=== LC Deals — início ${RUN_STARTED} ===`);
   const summary = [];
+  const unavailable = new Set();
   for (const s of SOURCES) {
     if (ONLY.length && !ONLY.includes(s.name)) continue;
     console.log(`\n-> ${s.label}`);
@@ -1224,29 +1102,36 @@ async function main() {
     const t0 = Date.now();
     try {
       const result = await withTimeout(s.fn(), s.timeout, s.label);
-      count = s.custom ? result : await save(result);
+      count = s.custom ? result : await save(s.name, result);
       ok = count > 0;
       if (!ok) message = 'nenhuma oferta encontrada (veja os arquivos de debug)';
-      if (ok && !s.custom) {
-        // Remove o que a loja não tem mais em promoção (só se a coleta deu certo)
-        const { error } = await supabase.from('deals').delete().eq('source', s.name).lt('last_seen_at', RUN_STARTED);
-        if (error) console.warn('   limpeza:', error.message);
-      }
     } catch (e) {
-      message = e.message;
+      ok = false;
+      message = String(e?.message || e).slice(0, 400);
+      if (s.name === 'nuuvem_gift' && e?.status === 403) {
+        // A indisponibilidade de cartões não invalida os preços dos jogos.
+        unavailable.add(s.name);
+        message = 'A Nuuvem recusou a consulta de cartões (HTTP 403). Veja os valores na loja.';
+        console.warn('::warning title=Gift cards Nuuvem::' + message);
+      }
+      if (ITAD_KEY) message = message.replaceAll(ITAD_KEY, '[oculto]');
     }
     const secs = Math.round((Date.now() - t0) / 1000);
     if (ok) message = `tempo: ${secs}s`;
     console.log(ok ? `   OK: ${count} ofertas salvas em ${secs}s` : `   FALHOU (${secs}s): ${message}`);
     summary.push({ source: s.name, ok, count, message, ran_at: new Date().toISOString() });
-    await supabase.from('sync_runs').upsert(summary[summary.length - 1], { onConflict: 'source' });
+    const status = await supabase.from('sync_runs').upsert(summary.at(-1), { onConflict: 'source' });
+    if (status.error) {
+      console.error('Falha ao gravar status:', status.error.message);
+      summary.at(-1).ok = false;
+      unavailable.delete(s.name);
+    }
   }
   if (browser) await browser.close();
 
   console.log('\n=== RESUMO ===');
   for (const r of summary) console.log(`${r.ok ? '✔' : '✘'} ${r.source.padEnd(15)} ${String(r.count).padStart(6)}  ${r.message || ''}`);
-  // Só marca o workflow como erro se TUDO falhou
-  process.exit(summary.length && summary.every(r => !r.ok) ? 1 : 0);
+  process.exit(!summary.length || summary.some(r => !r.ok && !unavailable.has(r.source)) ? 1 : 0);
 }
 
 main().catch(e => { console.error(e); process.exit(1); });
