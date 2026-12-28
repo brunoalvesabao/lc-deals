@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        source: [itad, epic_free, xbox, nintendo, playstation, nuuvem_gift, instant_gaming, loaded, meta]
+        source: [steam, nuuvem_gift, gamebillet, playsum, greenmangaming, gamersgate, gamesporium, fanatical, epic, nuuvem, humble, itad, epic_free, xbox, nintendo, playstation, instant_gaming, loaded, meta]
     name: ${{ matrix.source }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -34,6 +34,7 @@ jobs:
           ONLY: ${{ inputs.only_sources }}
         run: |
           ONLY="${ONLY// /}"
+          if [[ ",$ONLY," == *",itad,"* ]]; then ONLY="$ONLY,steam,epic,nuuvem,humble,gamebillet,playsum,greenmangaming,gamersgate,gamesporium,fanatical"; fi
           if [ -z "$ONLY" ] || echo ",$ONLY," | grep -Fq ",${{ matrix.source }},"; then echo "run=yes" >> $GITHUB_OUTPUT; else echo "run=no" >> $GITHUB_OUTPUT; fi
 
       - uses: actions/checkout@v6
@@ -49,7 +50,7 @@ jobs:
         run: npm ci --no-audit --no-fund
 
       - name: Instalar navegador
-        if: steps.check.outputs.run == 'yes' && matrix.source != 'itad' && matrix.source != 'epic_free' && matrix.source != 'meta' && matrix.source != 'nintendo' && matrix.source != 'nuuvem_gift'
+        if: steps.check.outputs.run == 'yes' && contains(fromJSON('["xbox","playstation","instant_gaming","loaded"]'), matrix.source)
         run: npx playwright install --with-deps chromium
 
       - name: Rodar coletor
