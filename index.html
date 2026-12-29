@@ -163,7 +163,7 @@
     #pcMenu.open { display: grid; width: 535px; grid-template-columns: 1fr 1fr; gap: 2px 6px; }
     #pcMenu .msep, #pcMenu button:first-child { grid-column: 1/-1; }
   }
-  .ph { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-weight: 800; font-size: 28px; color: rgba(255,255,255,.85); text-align: center; padding: 10px; }
+  .ph { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; font-weight: 800; font-size: clamp(15px, 1.3vw, 21px); line-height: 1.2; color: #fff; text-align: center; text-wrap: balance; padding: 38px 14px 48px; overflow-wrap: anywhere; }
   .thumb.err .ph, .thumb.noimg .ph { display: flex; }
   .badge { position: absolute; z-index: 2; font-size: 11px; font-weight: 800; padding: 3px 7px; border-radius: 6px; }
   .b-off, .b-free { top: 8px; right: 8px; background: #2ecc71; color: #053; }
@@ -457,7 +457,6 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const brl = v => v == null ? '—' : Number(v) === 0 ? 'Grátis' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 const num = n => Number(n || 0).toLocaleString('pt-BR');
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-const initials = t => String(t).replace(/[^A-Za-z0-9 ]/g, '').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() || '?';
 function hue(t) { let h = 0; for (const c of String(t)) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
 function ago(iso) {
   if (!iso) return '—';
@@ -526,7 +525,7 @@ function imgReady(el) {
   thumb.classList.add('ok');
 }
 function imgErr(el) {
-  for (const key of ['orig','fallback']) {
+  for (const key of ['orig','fallback','lookup']) {
     const url = el.dataset[key];
     if (url) { delete el.dataset[key]; el.src = url; return; }
   }
@@ -536,17 +535,21 @@ function imgErr(el) {
 function thumbHTML(r, extra = '', { w = 400, eager = false } = {}) {
   const url = LCCatalog.image(r, covers);
   const fallback = r.image_url !== url ? r.image_url : '';
-  const ph = `<div class="ph" style="background:linear-gradient(135deg,hsl(${hue(r.title)} 45% 28%),hsl(${(hue(r.title) + 40) % 360} 50% 18%))">${esc(initials(r.title))}</div>`;
-  const img = url
-    ? `<img src="${esc(imgUrl(url, w))}" data-orig="${esc(url)}" data-fallback="${esc(fallback)}" alt="${esc(r.title)}" ${eager ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" onload="imgReady(this)" onerror="imgErr(this)">`
+  const lookup = r.platform === 'pc' && r.category === 'game_deal' && r.title.length <= 160
+    ? '/api/cover?title=' + encodeURIComponent(r.title) : '';
+  const src = url ? imgUrl(url, w) : lookup;
+  const ph = `<div class="ph" style="background:linear-gradient(135deg,hsl(${hue(r.title)} 45% 28%),hsl(${(hue(r.title) + 40) % 360} 50% 18%))">${esc(r.title)}</div>`;
+  const img = src
+    ? `<img src="${esc(src)}" data-orig="${esc(url)}" data-fallback="${esc(fallback)}" data-lookup="${url ? esc(lookup) : ''}" alt="${esc(r.title)}" ${eager ? 'loading="eager" fetchpriority="high"' : 'loading="lazy"'} decoding="async" referrerpolicy="no-referrer" onload="imgReady(this)" onerror="imgErr(this)">`
     : '';
-  return `<div class="thumb ${url ? '' : 'noimg'}">${ph}${img}${extra}</div>`;
+  return `<div class="thumb ${src ? '' : 'noimg'}">${ph}${img}${extra}</div>`;
 }
 
 // ---------- dados ----------
 let generation = 0;
 function showCatalog(deals, complete) {
   rows = deals.filter(r => current(r) && !(r.store === 'nuuvem' && r.category === 'gift_card' && runsBySource.nuuvem_gift?.ok === false));
+  if (runs.length) for (const row of rows) row.unconfirmed = LCCatalog.unconfirmed(row, runsBySource);
   covers = LCCatalog.covers(rows);
   meta = new Map();
   for (const r of rows) if (r.m != null || r.w) meta.set(r.game_key, {m: r.m, w: r.w});
@@ -660,10 +663,10 @@ function apply(resetScroll = true) {
     map.get(k).offers.push(r);
   }
   groups = [...map.values()].map(g => {
-    g.offers.sort((a, b) => Number(a.discount_price) - Number(b.discount_price));
+    g.offers.sort(LCCatalog.comparePrices);
     g.best = g.offers[0];
-    g.maxOff = Math.max(...g.offers.map(o => o.discount_pct || 0));
-    g.lowest = g.offers.some(o => o.is_lowest_ever);
+    g.maxOff = Math.max(...g.offers.map(o => o.unconfirmed ? 0 : o.discount_pct || 0));
+    g.lowest = g.offers.some(o => !o.unconfirmed && o.is_lowest_ever);
     const mt = meta.get(g.key);
     g.mc = mt?.m ?? null;
     g.want = mt?.w ?? null;
@@ -730,13 +733,14 @@ function cardHTML(g, i = 99) {
   const free = r.discount_price != null && Number(r.discount_price) === 0;
   const plats = [...new Set(g.offers.map(o => o.platform))].filter(p => p !== 'giftcard' && p !== r.store);
   const target = wishlist[g.key];
-  const hitTarget = target != null && Number(r.discount_price) <= Number(target);
+  const hitTarget = !r.unconfirmed && target != null && Number(r.discount_price) <= Number(target);
   let badge = '';
-  if (r.category === 'free_upcoming') badge = `<span class="badge b-soon">GRÁTIS ${esc(until(r.expires_at))}</span>`;
+  if (r.unconfirmed) badge = '<span class="badge b-soon">Preço anterior</span>';
+  else if (r.category === 'free_upcoming') badge = `<span class="badge b-soon">GRÁTIS ${esc(until(r.expires_at))}</span>`;
   else if (free) badge = '<span class="badge b-free">GRÁTIS</span>';
   else if (r.discount_pct > 0) badge = `<span class="badge b-off">-${r.discount_pct}%</span>`;
   if (g.position) badge += `<span class="badge b-rank">#${g.position}</span>`;
-  const low = r.is_lowest_ever && Number(r.discount_price) < Number(r.original_price) ? '<span class="badge b-low">MENOR PREÇO</span>' : '';
+  const low = !r.unconfirmed && r.is_lowest_ever && Number(r.discount_price) < Number(r.original_price) ? '<span class="badge b-low">MENOR PREÇO</span>' : '';
   const inWish = g.key in wishlist; const owned = !!collection[g.key];
   const acts = `<div class="acts">
       <button data-act="wish" data-key="${esc(g.key)}" class="w ${inWish ? 'on' : ''}" title="Wishlist" aria-label="Wishlist"><i class="mdi ${inWish ? 'mdi-heart' : 'mdi-heart-outline'}"></i></button>
@@ -787,6 +791,7 @@ function render() {
   else if (state.tab === 'deals' && state.sort === 'hot') note = ' · popularidade, notas e destaque na eShop';
   if ((state.sort === 'metascore' || state.minMc) && meta.size === 0) note = ' · as notas ainda não foram coletadas';
   if (state.store === 'fanatical') note = ' · ' + LCCatalog.currencyNote(state);
+  if (runsBySource[state.store]?.ok === false) note = ' · Preços da última coleta disponível. Confira os valores na loja.';
   if (state.tab === 'gift' && runs.some(unavailable)) note += ' · <a href="https://www.nuuvem.com/lp/pt/gift-cards/" target="_blank" rel="noopener">Consultar cartões da Nuuvem na loja ↗</a>';
   const more = hiddenByRegion ? `<button class="link" data-region="all">+${num(hiddenByRegion)} de outras regiões (EUA, Europa…)</button>` : '';
   $('summary').innerHTML = `<span>${num(total)} ${total === 1 ? 'item' : 'itens'}${note}</span>${chips}${more}`;
@@ -951,7 +956,7 @@ function updateCounts() {
 function openDetails(key, rowId = $('sheet').dataset.row) {
   $('sheet').dataset.row = rowId || '';
   const offers = rows.filter(r => groupKey(r) === key && current(r)).sort((a, b) =>
-    (b.id === rowId) - (a.id === rowId) || Number(a.discount_price) - Number(b.discount_price));
+    (b.id === rowId) - (a.id === rowId) || LCCatalog.comparePrices(a,b));
   if (!offers.length) return;
   const r = offers[0];
   const target = wishlist[key];
@@ -967,8 +972,9 @@ function openDetails(key, rowId = $('sheet').dataset.row) {
           <td><span class="tag" style="background:${storeInfo(o.store).color};color:#fff">${esc(storeInfo(o.store).label)}</span>
               <span class="tag">${esc(PLATFORM_LABEL[o.platform] || o.platform)}</span></td>
           <td><b>${LCCatalog.currencyNote(o) ? '≈ ' : ''}${brl(o.discount_price)}</b> ${o.original_price && Number(o.original_price) > Number(o.discount_price) ? `<span class="was">${brl(o.original_price)}</span>` : ''}
-              ${o.discount_pct ? `<div class="approx" style="color:var(--good)">-${o.discount_pct}%</div>` : ''}</td>
+              ${!o.unconfirmed && o.discount_pct ? `<div class="approx" style="color:var(--good)">-${o.discount_pct}%</div>` : ''}</td>
           <td style="font-size:12px;color:var(--muted)">
+              ${o.unconfirmed ? '<strong>Preço anterior. Confira na loja.</strong><br>' : ''}
               ${LCCatalog.currencyNote(o) ? esc(LCCatalog.currencyNote(o)) + '<br>' : ''}
               ${o.history_low != null ? `Menor histórico: ${brl(o.history_low)}<br>` : o.own_low != null ? `Menor visto: ${brl(o.own_low)}<br>` : ''}
               ${o.expires_at ? `Até ${until(o.expires_at)}` : ''}</td>

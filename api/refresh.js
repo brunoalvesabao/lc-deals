@@ -46,12 +46,22 @@ async function refresh(req, res) {
   const runsRes = await gh(`/actions/workflows/${WORKFLOW}/runs?branch=${encodeURIComponent(BRANCH)}&per_page=10`);
   if (!runsRes.ok) return res.status(502).json({ error: `GitHub respondeu ${runsRes.status} (confira o token e o nome do repositório)` });
   const runs = (await runsRes.json()).workflow_runs || [];
-  const latest = runs.find(r => r.status !== 'completed') || runs[0] || null;
+  // A API às vezes mantém um despacho antigo em "queued" sem criar jobs.
+  // Uma execução posterior concluída o substitui, sem ocultar trabalhos reais.
+  let latest = runs.find(r => r.status === 'in_progress') || runs.find(r => r.status !== 'completed') || runs[0] || null;
 
   let jobs = [];
   if (latest) {
-    const jr = await gh(`/actions/runs/${latest.id}/jobs?per_page=50`);
-    if (jr.ok) jobs = ((await jr.json()).jobs || []).map(j => ({ name: j.name, status: j.status, conclusion: j.conclusion }));
+    const getJobs = async id => {
+      const jr = await gh(`/actions/runs/${id}/jobs?per_page=50`);
+      if (!jr.ok) return null;
+      return ((await jr.json()).jobs || []).map(j => ({name: j.name, status: j.status, conclusion: j.conclusion}));
+    };
+    const activeJobs = await getJobs(latest.id);
+    if (latest.status === 'queued' && activeJobs?.length === 0 && runs[0].status === 'completed') {
+      latest = runs[0];
+      jobs = await getJobs(latest.id) || [];
+    } else jobs = activeJobs || [];
   }
   const running = !!latest && latest.status !== 'completed';
   const run = latest && {

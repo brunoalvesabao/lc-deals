@@ -93,3 +93,21 @@ test('o botão aceita dispatch HTTP 200 ou 204 e respeita a execução em andame
   assert.equal(res.code, 403);
   assert.equal(mock.mock.callCount(), 6);
 });
+
+test('um despacho antigo sem jobs não bloqueia uma execução posterior concluída', async t => {
+  const token = process.env.GITHUB_TOKEN;
+  process.env.GITHUB_TOKEN = 'test';
+  t.after(() => {
+    if (token === undefined) delete process.env.GITHUB_TOKEN;
+    else process.env.GITHUB_TOKEN = token;
+  });
+  const list = [{id:2,status:'completed',html_url:'done'}, {id:1,status:'queued',html_url:'pending'}];
+  t.mock.method(globalThis,'fetch', async url => Response.json(url.includes('/runs?') ?
+    {workflow_runs:list} : {jobs:url.includes('/2/jobs') ? [{name:'xbox'}] : []}));
+  const res = { setHeader(){},status(){return this;},json(data){return data;} };
+  const status = await refresh({method:'GET'},res);
+  assert.equal(status.running,false);
+  assert.equal(status.jobs[0].name,'xbox');
+  list[1].status='in_progress';
+  assert.equal((await refresh({method:'GET'},res)).running,true);
+});
