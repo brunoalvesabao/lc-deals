@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       only_sources:
-        description: 'Rodar só algumas fontes (ex: xbox,nintendo). Vazio = todas'
+        description: 'Fontes (ex: xbox,nintendo). Vazio = todas. catalog = só republicar'
         required: false
         default: ''
 
@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   fontes:
+    if: inputs.only_sources != 'catalog'
     runs-on: ubuntu-latest
     outputs:
       lista: ${{ steps.selecao.outputs.lista }}
@@ -75,7 +76,7 @@ jobs:
   catalog:
     name: Catálogo público
     needs: sync
-    if: ${{ always() && !cancelled() && (needs.sync.result == 'success' || needs.sync.result == 'failure') }}
+    if: ${{ always() && !cancelled() && (inputs.only_sources == 'catalog' || needs.sync.result == 'success' || needs.sync.result == 'failure') }}
     concurrency:
       group: lc-public-catalog
       cancel-in-progress: false

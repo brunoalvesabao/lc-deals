@@ -15,7 +15,7 @@
 
 ## Publicação do catálogo
 
-O último job do workflow lê somente os campos públicos de ofertas e notas com a chave anônima. Usa a chave de serviço no servidor para publicar um índice e os lotes compactados no bucket público exclusivo `lc-public-catalog` do Supabase Storage. A versão usa a data da última coleta. Cada lote é conferido na leitura e o índice só é publicado no fim. A cópia anterior permanece disponível durante a troca. Se houver erro no arquivo ou se a versão ainda não estiver pronta, a interface pode consultar o banco diretamente com as mesmas permissões públicas.
+O último job do workflow lê somente os campos públicos de ofertas e notas com a chave anônima. Usa a chave de serviço no servidor para publicar um índice e os lotes compactados no bucket público exclusivo `lc-public-catalog` do Supabase Storage. A versão usa a data da última coleta. Cada lote é conferido na leitura e o índice só é publicado no fim. A cópia anterior permanece disponível durante a troca. Informe `catalog` no campo de fontes para republicar apenas os arquivos, aproveitando a última coleta. Se houver erro no arquivo ou se a versão ainda não estiver pronta, a interface pode consultar o banco diretamente com as mesmas permissões públicas.
 
 ## Testes
 

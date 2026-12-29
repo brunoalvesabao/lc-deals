@@ -38,44 +38,52 @@ async function version() {
   return 'v1-' + stamp;
 }
 
-const prefix = await version();
 const buckets = check(await storage.listBuckets());
 const existing = buckets.find(b => b.id === name);
 if (existing && !existing.public) throw new Error('O bucket existente não é público');
 if (!existing) check(await storage.createBucket(name,{public:true,allowedMimeTypes:['application/gzip','application/json']}));
-if (check(await bucket.list(prefix)).some(f => f.name === 'index.json')) {
-  console.log('Versão já publicada');
-  process.exit(0);
-}
 
-const meta = new Map((await read('game_meta','game_key,metascore,waitlisted','game_key')).map(r=>[r.game_key,r]));
-console.log('Metadados públicos:',meta.size);
-const data = archive(await read('deals',columns.join(','),'id'),meta);
-const index = {preview:data.preview,stores:[],steam:[]};
-for (const group of ['stores','steam']) {
-  for (const part of parts(data[group])) {
-    const filename = group + '-' + index[group].length + '.gz';
-    check(await bucket.upload(prefix + '/' + filename,part.body,{
-      contentType:'application/gzip',cacheControl:'86400',upsert:true,
-    }));
-    index[group].push(part.count);
-    console.log(filename,part.count,part.body.length);
+async function publish(prefix) {
+  if (check(await bucket.list(prefix)).some(f => f.name === 'index.json')) {
+    console.log('Versão já publicada');
+    return true;
   }
-}
-// Só publica o índice depois de gravar e validar todas as partes.
-if (await version() !== prefix) {
-  console.log('Uma coleta mais recente está atualizando o catálogo.');
-  process.exit(0);
-}
-check(await bucket.upload(prefix + '/index.json',JSON.stringify(index),{
-  contentType:'application/json',cacheControl:'86400',upsert:true,
-}));
-console.log('Publicado',prefix,data.stores.length + data.steam.length);
 
-// Guarda a versão anterior para quem abriu o site durante a troca.
-const older = check(await bucket.list()).map(f=>f.name).filter(n=>/^v1-\d{13}$/.test(n) && n < prefix).sort().reverse();
-for (const dir of older.slice(1)) {
-  const files = check(await bucket.list(dir)).map(f=>f.name)
-    .filter(n=>/^(?:index\.json|(?:stores|steam)-\d+\.gz)$/.test(n)).map(n=>dir+'/'+n);
-  if (files.length) check(await bucket.remove(files));
+  const meta = new Map((await read('game_meta','game_key,metascore,waitlisted','game_key')).map(r=>[r.game_key,r]));
+  console.log('Metadados públicos:',meta.size);
+  const data = archive(await read('deals',columns.join(','),'id'),meta);
+  const index = {preview:data.preview,stores:[],steam:[]};
+  for (const group of ['stores','steam']) {
+    for (const part of parts(data[group])) {
+      const filename = group + '-' + index[group].length + '.gz';
+      check(await bucket.upload(prefix + '/' + filename,part.body,{
+        contentType:'application/gzip',cacheControl:'86400',upsert:true,
+      }));
+      index[group].push(part.count);
+      console.log(filename,part.count,part.body.length);
+    }
+  }
+  // Só publica o índice depois de gravar e validar todas as partes.
+  if (await version() !== prefix) {
+    console.log('Outra coleta foi concluída durante a geração. Refazendo o catálogo.');
+    return false;
+  }
+  check(await bucket.upload(prefix + '/index.json',JSON.stringify(index),{
+    contentType:'application/json',cacheControl:'86400',upsert:true,
+  }));
+  console.log('Publicado',prefix,data.stores.length + data.steam.length);
+
+  // Guarda a versão anterior para quem abriu o site durante a troca.
+  const older = check(await bucket.list()).map(f=>f.name).filter(n=>/^v1-\d{13}$/.test(n) && n < prefix).sort().reverse();
+  for (const dir of older.slice(1)) {
+    const files = check(await bucket.list(dir)).map(f=>f.name)
+      .filter(n=>/^(?:index\.json|(?:stores|steam)-\d+\.gz)$/.test(n)).map(n=>dir+'/'+n);
+    if (files.length) check(await bucket.remove(files));
+  }
+  return true;
+}
+
+for (let attempt = 1; attempt <= 3; attempt++) {
+  if (await publish(await version())) break;
+  if (attempt === 3) throw new Error('As ofertas mudaram durante as três tentativas de publicação.');
 }
