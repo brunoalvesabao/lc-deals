@@ -573,10 +573,6 @@ async function loadData() {
     const cached = load('lc_preview_v1', null);
     if (cached?.time > Date.now() - 15 * 60000 && Array.isArray(cached.rows)) {
       showCatalog(cached.rows, false);
-    } else {
-      LCCatalog.read('rpc/lc_catalog_page', {preview:true}).then(page => {
-        if (version === generation && !storesReady && !catalogReady && page.length) showCatalog(page.map(LCCatalog.unpack), false);
-      }).catch(() => {}); // A leitura completa é independente da prévia.
     }
   }
   try {
@@ -586,13 +582,27 @@ async function loadData() {
     runs = status.filter(x => x.source !== 'nintendo_lists');
     runsBySource = Object.fromEntries(runs.map(x => [x.source, x]));
     renderSettings();
-    const deals = await LCCatalog.all(status, partial => {
+    const archive = await LCCatalog.openArchive(status).catch(() => null);
+    if (version !== generation) return;
+    if (!rows.length) {
+      if (archive) showCatalog(archive.index.preview.map(LCCatalog.unpack), false);
+      else LCCatalog.read('rpc/lc_catalog_page', {preview:true}).then(page => {
+        if (version === generation && !storesReady && !catalogReady && page.length) showCatalog(page.map(LCCatalog.unpack), false);
+      }).catch(() => {}); // A leitura completa é independente da prévia.
+    }
+    const onStores = partial => {
       if (version !== generation || catalogReady) return;
       storesReady = true;
       const ids = new Set(partial.map(r => r.id));
       for (const r of rows) if (r.store === 'steam' && !ids.has(r.id)) partial.push(r);
       showCatalog(partial, false);
-    });
+    };
+    let deals;
+    if (archive) {
+      try { deals = await LCCatalog.fromArchive(archive, onStores); }
+      catch (e) { console.warn('Usando leitura direta do catálogo', e); }
+    }
+    if (!deals) deals = await LCCatalog.all(status, onStores);
     if (version !== generation) return;
     if (!deals.length) throw new Error('Catálogo vazio');
     storesReady = true;

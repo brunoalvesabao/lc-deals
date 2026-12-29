@@ -48,6 +48,50 @@ globalThis.LCCatalog = {
       return data;
     };
   },
+  async openArchive(status) {
+    if (!globalThis.DecompressionStream) return null;
+    const stamp = Math.max(...status.map(s => Date.parse(s.ran_at)));
+    if (!Number.isFinite(stamp)) return null;
+    const root = window.LC_CONFIG.supabaseUrl.replace(/\/$/,'') +
+      '/storage/v1/object/public/lc-public-catalog/v1-' + stamp + '/';
+    const res = await fetch(root + 'index.json', {signal:AbortSignal.timeout(4500)});
+    if (!res.ok) return null;
+    const index = await res.json();
+    if (![index.stores, index.steam, index.preview].every(a=>Array.isArray(a) && a.length > 0)) return null;
+    return {root,index};
+  },
+  async fromArchive({root,index}, onStores) {
+    const rows = [];
+    for (const group of ['stores','steam']) {
+      const parts = index[group];
+      let next = 0;
+      const worker = async () => {
+        while (next < parts.length) {
+          const i = next++;
+          const url = root + group + '-' + i + '.gz';
+          for (let attempt = 0; ; attempt++) {
+            try {
+              const res = await fetch(url, { signal:AbortSignal.timeout(25000) });
+              if (!res.ok) throw new Error('Arquivo HTTP ' + res.status);
+              const blob = await res.blob();
+              const bytes = new Uint8Array(await blob.slice(0,2).arrayBuffer());
+              const stream = bytes[0] === 31 && bytes[1] === 139
+                ? blob.stream().pipeThrough(new DecompressionStream('gzip')) : blob.stream();
+              const list = await new Response(stream).json();
+              if (!Array.isArray(list) || list.length !== parts[i]) throw new Error('Arquivo incompleto');
+              for (const item of list) rows.push(this.unpack(item));
+              break;
+            } catch (e) {
+              if (attempt) throw e;
+            }
+          }
+        }
+      };
+      await Promise.all(Array.from({length:Math.min(parts.length,3)}, worker));
+      if (group === 'stores') onStores?.(rows.slice());
+    }
+    return rows;
+  },
   async all(status = [], onStores) {
     const read = status.length ? await this.pages(status).catch(() => this.read) : this.read;
     const ends = await read('rpc/lc_catalog_cursors');

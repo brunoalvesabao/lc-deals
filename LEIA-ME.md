@@ -13,6 +13,10 @@
 - Se a coleta de uma loja falhar, o site sinaliza os preços anteriores e prioriza as lojas com atualização bem-sucedida para o mesmo jogo.
 - A gravação compara as ofertas com o banco e pula linhas idênticas. Assim, `last_seen_at` registra a última gravação, e `sync_runs.ran_at` indica a última tentativa da fonte. Em instalações antigas, aplique `supabase/migration-003.sql` para registrar mudanças de preço só após a gravação efetiva. Essa migração preserva o histórico anterior.
 
+## Publicação do catálogo
+
+O último job do workflow lê somente os campos públicos de ofertas e notas com a chave anônima. Usa a chave de serviço no servidor para publicar um índice e os lotes compactados no bucket público exclusivo `lc-public-catalog` do Supabase Storage. A versão usa a data da última coleta. Cada lote é conferido na leitura e o índice só é publicado no fim. A cópia anterior permanece disponível durante a troca. Se houver erro no arquivo ou se a versão ainda não estiver pronta, a interface pode consultar o banco diretamente com as mesmas permissões públicas.
+
 ## Testes
 
 Com Node 22 atualizado ou superior, execute `npm ci` e `npm test`. Os testes usam dados locais. `npm run sync` escreve no banco configurado.
