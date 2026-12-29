@@ -429,6 +429,11 @@ const REGIONS = [['br', 'Brasil'], ['us', 'Estados Unidos'], ['eu', 'Europa'], [
 let rows = [];
 let meta = new Map();   // game_key -> { m: metascore, w: desejos }
 let catalogReady = false;
+let storesReady = false;
+function selectionReady() {
+  return catalogReady || (storesReady && (official() || ['gift','bundle'].includes(state.tab)
+    || ['switch','switch2','ps','xbox'].includes(state.platform) || !['all','steam'].includes(state.store)));
+}
 let covers = new Map();
 let groups = [];
 let ranks = new Map();
@@ -567,23 +572,31 @@ async function loadData() {
       showCatalog(cached.rows, false);
     } else {
       LCCatalog.read('rpc/lc_catalog_page', {preview:true}).then(page => {
-        if (version === generation && !catalogReady && page.length) showCatalog(page.map(LCCatalog.unpack), false);
+        if (version === generation && !storesReady && !catalogReady && page.length) showCatalog(page.map(LCCatalog.unpack), false);
       }).catch(() => {}); // A leitura completa é independente da prévia.
     }
   }
   try {
     const status = await LCCatalog.read('sync_runs');
-    const deals = await LCCatalog.all(status);
     if (version !== generation) return;
-    if (!deals.length) throw new Error('Catálogo vazio');
     ranks = LCRanking.lists(status.find(x => x.source === 'nintendo_lists')?.message);
     runs = status.filter(x => x.source !== 'nintendo_lists');
     runsBySource = Object.fromEntries(runs.map(x => [x.source, x]));
+    renderSettings();
+    const deals = await LCCatalog.all(status, partial => {
+      if (version !== generation || catalogReady) return;
+      storesReady = true;
+      const ids = new Set(partial.map(r => r.id));
+      for (const r of rows) if (r.store === 'steam' && !ids.has(r.id)) partial.push(r);
+      showCatalog(partial, false);
+    });
+    if (version !== generation) return;
+    if (!deals.length) throw new Error('Catálogo vazio');
+    storesReady = true;
     showCatalog(deals, true);
     if (state.tab === 'deals' && state.platform === 'all' && !state.q && state.sort === 'hot' && !activeFilterChips().length) {
       persist('lc_preview_v1', { time: Date.now(), rows: groups.slice(0, PAGE).flatMap(g => g.offers) });
     }
-    renderSettings();
     if (refreshInfo && !refreshInfo.error) setRefreshUI(refreshInfo);
   } catch (e) {
     if (version !== generation) return;
@@ -596,11 +609,11 @@ async function loadData() {
   }
 }
 function showRetry() {
-    $('summary').textContent = 'Não foi possível atualizar o catálogo completo.';
-    const retry = document.createElement('button');
-    retry.className = 'link'; retry.textContent = 'Tentar novamente';
-    retry.onclick = () => { retry.disabled = true; loadData(); };
-    $('summary').append(retry);
+  $('summary').textContent = 'Não foi possível atualizar o catálogo completo.';
+  const retry = document.createElement('button');
+  retry.className = 'link'; retry.textContent = 'Tentar novamente';
+  retry.onclick = () => { retry.disabled = true; loadData(); };
+  $('summary').append(retry);
 }
 
 // ---------- filtros ----------
@@ -713,6 +726,7 @@ function mcTag(score) {
 
 function cardHTML(g, i = 99) {
   const r = g.best;
+  const currencyNote = LCCatalog.currencyNote(r);
   const free = r.discount_price != null && Number(r.discount_price) === 0;
   const plats = [...new Set(g.offers.map(o => o.platform))].filter(p => p !== 'giftcard' && p !== r.store);
   const target = wishlist[g.key];
@@ -740,9 +754,8 @@ function cardHTML(g, i = 99) {
         ${plats.map(p => `<span class="tag ${p === 'switch2' ? 'sw2' : ''}">${esc(PLATFORM_LABEL[p] || p)}</span>`).join('')}
       </div>
       <div class="price">
-        <span class="now">${brl(r.discount_price)}</span>
+        <span class="now" title="${esc(currencyNote)}">${currencyNote ? '≈ ' : ''}${brl(r.discount_price)}</span>
         ${r.original_price && Number(r.original_price) > Number(r.discount_price) ? `<span class="was">${brl(r.original_price)}</span>` : ''}
-        ${r.currency && r.currency !== 'BRL' ? '<span class="approx" title="Convertido de outra moeda">≈</span>' : ''}
       </div>
       ${g.offers.length > 1 ? `<div class="more">${esc(PLATFORM_LABEL[r.platform] || r.platform)} · +${g.offers.length - 1} ${g.offers.length === 2 ? 'oferta' : 'ofertas'}</div>` : ''}
     </div>
@@ -773,14 +786,17 @@ function render() {
   } else if (state.tab === 'wanted') note = ' · em ordem de desejos';
   else if (state.tab === 'deals' && state.sort === 'hot') note = ' · popularidade, notas e destaque na eShop';
   if ((state.sort === 'metascore' || state.minMc) && meta.size === 0) note = ' · as notas ainda não foram coletadas';
+  if (state.store === 'fanatical') note = ' · ' + LCCatalog.currencyNote(state);
   if (state.tab === 'gift' && runs.some(unavailable)) note += ' · <a href="https://www.nuuvem.com/lp/pt/gift-cards/" target="_blank" rel="noopener">Consultar cartões da Nuuvem na loja ↗</a>';
   const more = hiddenByRegion ? `<button class="link" data-region="all">+${num(hiddenByRegion)} de outras regiões (EUA, Europa…)</button>` : '';
   $('summary').innerHTML = `<span>${num(total)} ${total === 1 ? 'item' : 'itens'}${note}</span>${chips}${more}`;
-  if (catalogError) {
+  grid.setAttribute('aria-busy', String(!selectionReady() && !catalogError));
+  if (catalogError && (!storesReady || !selectionReady() || catalogReady)) {
     showRetry();
     if (!total) return grid.replaceChildren();
-  } else if (!catalogReady) {
-    $('summary').innerHTML = '<span class="loading"><i class="mdi mdi-loading mdi-spin"></i> Atualizando catálogo</span>' + chips;
+  } else if (!selectionReady()) {
+    const label = storesReady ? 'Carregando ofertas da Steam' : 'Atualizando catálogo';
+    $('summary').innerHTML = '<span class="loading"><i class="mdi mdi-loading mdi-spin"></i> ' + label + '</span>' + chips;
     if (!total) return placeholders();
   }
   if (!total) {
@@ -814,22 +830,27 @@ function countsBy(fn, ignore) {
 function buildPlatforms() {
   const pc = countsBy(platformOf, 'platform');
   const total = Object.values(pc).reduce((a, b) => a + b, 0);
-  let html = `<button class="pchip all ${state.platform === 'all' && state.store === 'all' ? 'on' : ''}" data-platform="all">Todas<small>${num(total)}</small></button>`;
+  let html = `<button class="pchip all ${state.platform === 'all' && state.store === 'all' ? 'on' : ''}" data-platform="all">Todas<small>${catalogReady || official() || state.tab === 'gift' ? num(total) : '…'}</small></button>`;
   if (state.tab === 'gift' && runsBySource.nuuvem_gift?.ok) {
     html += `<button class="pchip ${state.store === 'nuuvem' ? 'on' : ''}" data-cards="nuuvem" aria-pressed="${state.store === 'nuuvem'}"><img src="img/stores/nuuvem.png" alt="Nuuvem"></button>`;
   }
   for (const [k, p] of Object.entries(PLATFORMS)) {
     if (official() && !k.startsWith('switch')) continue;
-    if (!pc[k] && k !== state.platform) continue;
+    if (!pc[k] && k !== state.platform && (storesReady || !dealsTab())) continue;
     const n = pc[k] || 0;
     const isPc = k === 'pc';
     const st = isPc && state.platform === 'pc' && state.store !== 'all' ? storeInfo(state.store) : null;
     const lbl = isPc ? `<span class="lbl">${st ? esc(st.label) : 'Lojas'}</span>` : '';
     const ico = p.text || (p.img ? `<img class="picon" src="${p.img}" alt="">`
       : `${p.emblem ? `<img class="emblem" src="${p.emblem}" alt="">` : ''}<span class="mlogo" style="--m:url(${p.mask});width:${p.w}px;height:${p.h}px"></span>`);
-    html += `<button class="pchip ${state.platform === k ? 'on' : ''} ${n ? '' : 'off'}" style="--c:${p.color}" title="${esc(p.title)}" aria-label="${esc(p.title)}" ${isPc ? 'data-pcmenu="1" aria-haspopup="menu"' : `data-platform="${k}"`}>${ico}${lbl}${isPc ? '' : '<small>' + num(n) + '</small>'}${isPc ? '<i class="mdi mdi-chevron-down caret"></i>' : ''}</button>`;
+    html += `<button class="pchip ${state.platform === k ? 'on' : ''} ${n ? '' : 'off'}" style="--c:${p.color}" title="${esc(p.title)}" aria-label="${esc(p.title)}" ${isPc ? 'data-pcmenu="1" aria-haspopup="menu"' : `data-platform="${k}"`}>${ico}${lbl}${isPc ? '' : '<small>' + (storesReady ? num(n) : '…') + '</small>'}${isPc ? '<i class="mdi mdi-chevron-down caret"></i>' : ''}</button>`;
   }
   $('platforms').innerHTML = html;
+  if ($('pcMenu').classList.contains('open')) {
+    const anchor = $('platforms').querySelector('[data-pcmenu]');
+    if (anchor) openPcMenu(anchor);
+    else closePops();
+  }
 }
 
 function buildGiftbar() {
@@ -880,11 +901,12 @@ function openPcMenu(anchor) {
   const pcRows = rows.filter(r => platformOf(r) === 'pc' && rowPasses(r, 'platform', true));
   const byStore = {}; pcRows.forEach(r => { byStore[r.store] = (byStore[r.store] || 0) + 1; });
   const pcTotal = pcRows.length;
-  const items = PC_STORES.filter(s => byStore[s] || s === state.store);
+  const items = PC_STORES.filter(s => byStore[s] || s === state.store || (!storesReady && dealsTab() && s !== 'outras'));
+  const count = s => catalogReady || (storesReady && s !== 'steam') ? num(byStore[s] || 0) : '…';
   $('pcMenu').innerHTML = `
-    <button class="mitem ${state.platform === 'pc' && state.store === 'all' ? 'on' : ''}" data-pcstore="all"><img class="picon" src="${PLATFORMS.pc.img}" alt="">Todas as lojas<small>${num(pcTotal)}</small></button>
+    <button class="mitem ${state.platform === 'pc' && state.store === 'all' ? 'on' : ''}" data-pcstore="all"><img class="picon" src="${PLATFORMS.pc.img}" alt="">Todas as lojas<small>${catalogReady ? num(pcTotal) : '…'}</small></button>
     <div class="msep"></div>
-    ${items.map(s => `<button class="mitem ${state.platform === 'pc' && state.store === s ? 'on' : ''} ${byStore[s] ? '' : 'off'}" data-pcstore="${s}">${storeLogo(s)}<small>${num(byStore[s] || 0)}</small></button>`).join('')}`;
+    ${items.map(s => `<button class="mitem ${state.platform === 'pc' && state.store === s ? 'on' : ''} ${byStore[s] ? '' : 'off'}" data-pcstore="${s}">${storeLogo(s)}<small>${count(s)}</small></button>`).join('')}`;
   placePop($('pcMenu'), anchor);
 }
 
@@ -944,9 +966,10 @@ function openDetails(key, rowId = $('sheet').dataset.row) {
         ${offers.map(o => `<tr>
           <td><span class="tag" style="background:${storeInfo(o.store).color};color:#fff">${esc(storeInfo(o.store).label)}</span>
               <span class="tag">${esc(PLATFORM_LABEL[o.platform] || o.platform)}</span></td>
-          <td><b>${brl(o.discount_price)}</b> ${o.original_price && Number(o.original_price) > Number(o.discount_price) ? `<span class="was">${brl(o.original_price)}</span>` : ''}
+          <td><b>${LCCatalog.currencyNote(o) ? '≈ ' : ''}${brl(o.discount_price)}</b> ${o.original_price && Number(o.original_price) > Number(o.discount_price) ? `<span class="was">${brl(o.original_price)}</span>` : ''}
               ${o.discount_pct ? `<div class="approx" style="color:var(--good)">-${o.discount_pct}%</div>` : ''}</td>
           <td style="font-size:12px;color:var(--muted)">
+              ${LCCatalog.currencyNote(o) ? esc(LCCatalog.currencyNote(o)) + '<br>' : ''}
               ${o.history_low != null ? `Menor histórico: ${brl(o.history_low)}<br>` : o.own_low != null ? `Menor visto: ${brl(o.own_low)}<br>` : ''}
               ${o.expires_at ? `Até ${until(o.expires_at)}` : ''}</td>
           <td style="text-align:right"><a class="go" href="${esc(o.deal_url)}" target="_blank" rel="noopener">Ir à loja ↗</a></td>

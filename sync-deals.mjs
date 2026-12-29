@@ -22,6 +22,7 @@ import { nintendoCatalog } from './lib/nintendo.mjs';
 import { gamesporium } from './lib/gamesporium.mjs';
 import { nuuvemCards } from './lib/nuuvem.mjs';
 import { request } from './lib/http.mjs';
+import { readPage } from './lib/database.mjs';
 import { diffSnapshot } from './lib/snapshot.mjs';
 
 chromium.use(stealth());
@@ -954,8 +955,10 @@ async function selectAll(table, cols, build = q => q) {
   const key = table === 'game_meta' ? 'game_key' : 'id';
   let after;
   for (;;) {
-    const query = build(supabase.from(table).select(cols)).order(key).limit(1000);
-    const { data, error } = await (after == null ? query : query.gt(key, after));
+    const { data, error } = await readPage(() => {
+      const query = build(supabase.from(table).select(cols)).order(key).limit(1000);
+      return after == null ? query : query.gt(key, after);
+    });
     if (error) throw new Error(`Supabase (${table}): ${error.message}`);
     out.push(...data);
     if (data.length < 1000) break;
