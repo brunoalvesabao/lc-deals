@@ -77,3 +77,11 @@ test('leitura retenta timeouts na mesma página e devolve erros permanentes', as
   const denied = {error:{code:'42501'}};
   assert.equal(await readPage(()=>denied,()=>assert.fail()),denied);
 });
+
+test('uma oferta não confirmada não supera um preço atualizado', () => {
+  const runs = {loaded:{ok:false},nuuvem:{ok:true},nuuvem_gift:{ok:false}};
+  const offers = [{id:'loaded:x',store:'loaded',discount_price:9},{id:'nuuvem:itad-y',store:'nuuvem',discount_price:10}];
+  for (const row of offers) row.unconfirmed = LCCatalog.unconfirmed(row,runs);
+  assert.equal(offers.sort(LCCatalog.comparePrices)[0].store,'nuuvem');
+  assert.equal(LCCatalog.unconfirmed({store:'nuuvem',category:'gift_card'},runs),true);
+});

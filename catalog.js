@@ -82,6 +82,16 @@ globalThis.LCCatalog = {
     }
     return rows;
   },
+  unconfirmed(row, runs) {
+    const source = row.store === 'nuuvem' && row.category === 'gift_card' ? 'nuuvem_gift'
+      : row.id.startsWith('epic:free-') ? 'epic_free'
+      : row.id.includes(':giveaway-') || row.id.includes(':bundle-') ? 'itad'
+      : row.store;
+    return runs[source]?.ok === false;
+  },
+  comparePrices(a, b) {
+    return Number(!!a.unconfirmed) - Number(!!b.unconfirmed) || a.discount_price - b.discount_price;
+  },
   currencyNote(row) {
     if (row.store === 'fanatical') return 'Cobrança em US$. O preço em reais é uma estimativa.';
     if (row.currency && row.currency !== 'BRL') return 'Preço convertido para reais.';
