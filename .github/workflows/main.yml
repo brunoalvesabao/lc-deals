@@ -71,3 +71,23 @@ jobs:
           path: debug/
           if-no-files-found: ignore
           retention-days: 7
+
+  catalog:
+    name: Catálogo público
+    needs: sync
+    if: ${{ always() && !cancelled() && (needs.sync.result == 'success' || needs.sync.result == 'failure') }}
+    concurrency:
+      group: lc-public-catalog
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: node publish-catalog.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
