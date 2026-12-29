@@ -48,14 +48,20 @@ globalThis.LCCatalog = {
       return data;
     };
   },
-  async all(status = []) {
+  async all(status = [], onStores) {
     const read = status.length ? await this.pages(status).catch(() => this.read) : this.read;
     const ends = await read('rpc/lc_catalog_cursors');
     const rows = [];
-    let next = 0;
-    const worker = async () => {
-      while (next <= ends.length) {
-        const i = next++;
+    // A Steam pode representar mais de 70% do catálogo. Só adie páginas
+    // inteiras da Steam, mantendo as duas fronteiras junto às outras lojas.
+    const first = [], steam = [];
+    for (let i = 0; i <= ends.length; i++) {
+      const inside = ends[i-1]?.startsWith('steam:itad-') && ends[i]?.startsWith('steam:itad-');
+      (inside ? steam : first).push(i);
+    }
+    const worker = async queue => {
+      while (queue.length) {
+        const i = queue.shift();
         const range = {after_id: ends[i-1] || ''};
         if (ends[i]) range.through_id = ends[i];
         for (;;) {
@@ -68,8 +74,18 @@ globalThis.LCCatalog = {
         }
       }
     };
-    await Promise.all(Array.from({length: Math.min(3, ends.length + 1)}, worker));
+    const batch = queue => Promise.all(Array.from({length: Math.min(3, queue.length)}, () => worker(queue)));
+    await batch(first);
+    if (steam.length) {
+      onStores?.(rows.slice());
+      await batch(steam);
+    }
     return rows;
+  },
+  currencyNote(row) {
+    if (row.store === 'fanatical') return 'Cobrança em US$. O preço em reais é uma estimativa.';
+    if (row.currency && row.currency !== 'BRL') return 'Preço convertido para reais.';
+    return '';
   },
   // Usa outra loja apenas para o mesmo título e edição, sem aproximar nomes.
   // Não reaproveita imagens entre pacotes, cartões, expansões ou jogos homônimos.

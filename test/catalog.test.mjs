@@ -46,3 +46,34 @@ test('Gamesporium verifica estoque e preços locais, inclusive nas próximas pá
   await assert.rejects(gamesporium(async()=>card(1,'EUR'),stock), /inválido/);
   await assert.rejects(gamesporium(async()=>card(2),stock), /Nenhum/);
 });
+
+test('outras lojas ficam prontas sem aguardar o miolo da promoção da Steam', async () => {
+  let interim;
+  const pages = [['', 'gamesporium:1'],['gamesporium:1','steam:itad-1'],['steam:itad-1','steam:itad-2'],['steam:itad-2','xbox:1']];
+  const read = async (path,range) => {
+    if (path.endsWith('cursors')) return pages.slice(0,3).map(p=>p[1]);
+    const id = pages.find(([from])=>from===range.after_id)[1];
+    if (id === 'steam:itad-2') assert.ok(interim);
+    return [[id]];
+  };
+  const full = await LCCatalog.all.call({...LCCatalog,read}, [], list=>{interim=list;});
+  assert.deepEqual(interim.map(r=>r.id).sort(), ['gamesporium:1','steam:itad-1','xbox:1']);
+  assert.equal(new Set(full.map(r=>r.id)).size,4);
+});
+
+test('a moeda do checkout da Fanatical é informada mesmo quando a API converte para BRL', () => {
+  assert.match(LCCatalog.currencyNote({store:'fanatical',currency:'BRL'}),/US\$/);
+  assert.equal(LCCatalog.currencyNote({store:'playsum',currency:'BRL'}),'');
+  assert.match(LCCatalog.currencyNote({store:'loaded',currency:'USD>BRL'}),/convertido/);
+});
+
+test('leitura retenta timeouts na mesma página e devolve erros permanentes', async () => {
+  const { readPage } = await import('../lib/database.mjs');
+  const pauses = [];
+  const answers = [{error:{code:'57014'}},{status:503,error:{}},{data:[{id:'ok'}]}];
+  const res = await readPage(()=>answers.shift(),ms=>pauses.push(ms));
+  assert.deepEqual(res.data,[{id:'ok'}]);
+  assert.deepEqual(pauses,[1000,2000]);
+  const denied = {error:{code:'42501'}};
+  assert.equal(await readPage(()=>denied,()=>assert.fail()),denied);
+});
