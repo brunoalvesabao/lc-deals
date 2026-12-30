@@ -85,3 +85,26 @@ test('uma oferta não confirmada não supera um preço atualizado', () => {
   assert.equal(offers.sort(LCCatalog.comparePrices)[0].store,'nuuvem');
   assert.equal(LCCatalog.unconfirmed({store:'nuuvem',category:'gift_card'},runs),true);
 });
+
+import gamesporiumHandler from '../api/gamesporium.js';
+test('ao selecionar Gamesporium, substitui preços regionais apenas com uma vitrine íntegra', async t => {
+  const mock = t.mock.method(globalThis,'fetch',async url=>url.includes('products.json')
+    ? Response.json(await stock()) : new Response(card(1)));
+  const res = {setHeader(){},status(code){this.code=code;return this;},end(){},json(data){return data;}};
+  const {items} = await gamesporiumHandler({method:'GET'},res);
+  assert.equal(res.code,200);
+  const old = {store:'gamesporium',id:'gamesporium:itad-x',category:'game_deal'};
+  const other = {store:'steam',id:'steam:1',category:'game_deal'};
+  const before = [old,other];
+  const next = LCCatalog.withGamesporium(before,items);
+  assert.deepEqual(next.map(r=>r.id),['steam:1','gamesporium:br-1']);
+  assert.equal(next[1].discount_price,7);
+  assert.equal(next[1].game_key,'game 1');
+  assert.equal(LCCatalog.withGamesporium(before,[]),before);
+  assert.equal(LCCatalog.withGamesporium(before,[other]),before);
+  const active = Array(100).fill(old);
+  assert.equal(LCCatalog.withGamesporium(active,items),active);
+  mock.mock.mockImplementation(async()=>new Response(null,{status:403}));
+  await gamesporiumHandler({method:'GET'},res);
+  assert.equal(res.code,204);
+});

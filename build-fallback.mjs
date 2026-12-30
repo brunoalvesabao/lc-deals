@@ -1,8 +1,14 @@
 // Uma implantação pode acontecer antes de o Actions publicar o índice.
 // Neste caso, inclua no site uma cópia da mesma versão pública. Não usa
 // a chave de serviço e não altera o banco ou o bucket.
-import { mkdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, writeFile } from 'node:fs/promises';
 import { archive, columns, parts } from './lib/archive.mjs';
+const out = 'dist';
+await mkdir(out, {recursive:true});
+for (const file of ['index.html','config.js','catalog.js','ranking.js','img']) {
+  await cp(file, out + '/' + file, {recursive:true});
+}
+
 globalThis.window = {};
 await import('./config.js');
 await import('./catalog.js');
@@ -21,13 +27,16 @@ async function read(table, select, key) {
 }
 
 async function build() {
+  if (process.env.VERCEL_ENV === 'preview') return;
   const status = await LCCatalog.read('sync_runs');
   const stamp = Math.max(...status.map(s => Date.parse(s.ran_at)));
   if (!Number.isFinite(stamp) || await LCCatalog.openArchive(status, false, false)) return;
-  const meta = await read('game_meta','game_key,metascore,waitlisted','game_key');
-  const rows = await read('deals',columns.join(','),'id');
+  const [meta,rows] = await Promise.all([
+    read('game_meta','game_key,metascore,waitlisted','game_key'),
+    read('deals',columns.join(','),'id'),
+  ]);
   const data = archive(rows, new Map(meta.map(m=>[m.game_key,m])));
-  const base = 'snapshot/v1-' + stamp + '/';
+  const base = out + '/snapshot/v1-' + stamp + '/';
   const index = {preview:data.preview,stores:[],steam:[]};
   await mkdir(base, {recursive:true});
   for (const group of ['stores','steam']) {

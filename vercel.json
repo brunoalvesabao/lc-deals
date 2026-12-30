@@ -1,4 +1,5 @@
 {
+  "outputDirectory": "dist",
   "buildCommand": "node build-fallback.mjs",
-  "installCommand": "echo site estatico, nada para instalar"
+  "installCommand": "npm ci --ignore-scripts --no-audit --no-fund"
 }

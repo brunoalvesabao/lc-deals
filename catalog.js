@@ -145,6 +145,15 @@ globalThis.LCCatalog = {
     const run = runs[source];
     return run?.ok === false || (!!previousAt && !(Date.parse(run?.ran_at) <= previousAt));
   },
+  withGamesporium(rows, items) {
+    if (!Array.isArray(items) || !items.length || items.some(r => r.store !== 'gamesporium' ||
+        !r.id?.startsWith('gamesporium:br-') || r.currency !== 'BRL' || !(r.discount_price > 0 &&
+        r.discount_price < r.original_price))) return rows;
+    const replace = r => r.store === 'gamesporium' && ['game_deal', 'dlc'].includes(r.category);
+    const old = rows.filter(replace);
+    if (old.length >= 50 && items.length < old.length / 2) return rows;
+    return rows.filter(r=>!replace(r)).concat(items);
+  },
   comparePrices(a, b) {
     return Number(!!a.unconfirmed) - Number(!!b.unconfirmed) || a.discount_price - b.discount_price;
   },

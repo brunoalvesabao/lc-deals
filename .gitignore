@@ -3,3 +3,4 @@ debug/
 .env*
 .vercel/
 snapshot/
+dist/
