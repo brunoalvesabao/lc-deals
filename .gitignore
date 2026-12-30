@@ -2,3 +2,5 @@ node_modules/
 debug/
 .env*
 .vercel/
+snapshot/
+dist/

@@ -10,7 +10,8 @@ const {supabaseUrl, anonKey} = window.LC_CONFIG;
 if (new URL(supabaseUrl).origin !== new URL(process.env.SUPABASE_URL).origin) throw new Error('Projeto incorreto');
 const options = {auth:{persistSession:false,autoRefreshToken:false}};
 const db = createClient(supabaseUrl,anonKey,options);
-const {storage} = createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,options);
+const admin = createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,options);
+const {storage} = admin;
 const name = 'lc-public-catalog';
 const bucket = storage.from(name);
 const check = ({error,data}) => { if (error) throw error; return data; };
@@ -84,6 +85,10 @@ async function publish(prefix) {
 }
 
 for (let attempt = 1; attempt <= 3; attempt++) {
-  if (await publish(await version())) break;
+  const prefix = await version();
+  if (await publish(prefix)) {
+    check(await admin.from('lc_catalog_release').upsert({id:true, stamp:Number(prefix.slice(3))}));
+    break;
+  }
   if (attempt === 3) throw new Error('As ofertas mudaram durante as três tentativas de publicação.');
 }

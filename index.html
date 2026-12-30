@@ -442,6 +442,7 @@ const dealsTab = () => ['deals', 'wanted', 'featured', 'best'].includes(state.ta
 const current = r => !r.expires_at || (r._end ??= Date.parse(r.expires_at)) > Date.now();
 let runs = [];
 let catalogError = false;
+let previousAt = null;
 let runsBySource = {};
 let hiddenByRegion = 0;
 
@@ -566,15 +567,38 @@ async function loadShelf(tab) {
   } catch { /* mantém a última lista disponível */ }
   finally { pendingShelves.delete(tab); }
 }
+let gamesporiumLive = null, checkingGamesporium = false;
+async function checkGamesporium() {
+  if (checkingGamesporium || gamesporiumLive?.time > Date.now() - 900000) return;
+  checkingGamesporium = true;
+  try {
+    const res = await fetch('/api/gamesporium', {signal:AbortSignal.timeout(22000)});
+    if (res.status !== 200) return;
+    const data = await res.json();
+    if (!Number.isFinite(data.time) || data.time < Date.parse(runsBySource.gamesporium?.ran_at)) return;
+    const updated = LCCatalog.withGamesporium(rows, data.items);
+    if (updated === rows) return;
+    gamesporiumLive = data;
+    rows = updated;
+    if (state.store === 'gamesporium') {
+      apply(false);
+      refreshDetails();
+    }
+  } catch { /* mantém a coleta regional */ }
+  finally { checkingGamesporium = false; }
+}
 function refreshDetails() {
   if (!$('sheet').dataset.row || !$('modal').classList.contains('open')) return;
   const row = rows.find(x => x.id === $('sheet').dataset.row && current(x));
   if (row) openDetails(groupKey(row));
   else $('modal').classList.remove('open');
 }
-function showCatalog(deals, complete) {
+function showCatalog(deals, complete, backup = null) {
+  previousAt = backup;
   rows = deals.filter(r => current(r) && !(r.store === 'nuuvem' && r.category === 'gift_card' && runsBySource.nuuvem_gift?.ok === false));
-  if (runs.length) for (const row of rows) row.unconfirmed = LCCatalog.unconfirmed(row, runsBySource);
+  if (runs.length) for (const row of rows) row.unconfirmed = LCCatalog.unconfirmed(row, runsBySource, previousAt);
+  if (gamesporiumLive?.time < Date.parse(runsBySource.gamesporium?.ran_at)) gamesporiumLive = null;
+  if (gamesporiumLive && (storesReady || complete)) rows = LCCatalog.withGamesporium(rows, gamesporiumLive.items);
   for (const shelf of shelves.values()) LCRanking.update(rows, ranks, shelf);
   covers = LCCatalog.covers(rows);
   meta = new Map();
@@ -608,10 +632,14 @@ async function loadData() {
       else LCRanking.update(rows, ranks, shelf);
     }
     renderSettings();
-    const archive = await LCCatalog.openArchive(status).catch(() => null);
+    let archive = await LCCatalog.openArchive(status).catch(() => null);
+    // Durante a publicação, evite que cada visitante releia todas as páginas do banco.
+    const publishing = status.some(r => Date.parse(r.ran_at) > Date.now() - 20 * 60000);
+    const backup = () => LCCatalog.openArchive(status, true).catch(() => null);
+    if (!archive && publishing) archive = await backup();
     if (version !== generation) return;
     if (!rows.length) {
-      if (archive) showCatalog(archive.index.preview.map(LCCatalog.unpack), false);
+      if (archive) showCatalog(archive.index.preview.map(LCCatalog.unpack), false, archive.previousAt);
       else LCCatalog.read('rpc/lc_catalog_page', {preview:true}).then(page => {
         if (version === generation && !storesReady && !catalogReady && page.length) showCatalog(page.map(LCCatalog.unpack), false);
       }).catch(() => {}); // A leitura completa é independente da prévia.
@@ -621,19 +649,27 @@ async function loadData() {
       storesReady = true;
       const ids = new Set(partial.map(r => r.id));
       for (const r of rows) if (r.store === 'steam' && !ids.has(r.id)) partial.push(r);
-      showCatalog(partial, false);
+      showCatalog(partial, false, archive?.previousAt);
     };
     let deals;
     if (archive) {
       try { deals = await LCCatalog.fromArchive(archive, onStores); }
       catch (e) { console.warn('Usando leitura direta do catálogo', e); }
     }
-    if (!deals) deals = await LCCatalog.all(status, onStores);
+    if (!deals) {
+      archive = null;
+      try { deals = await LCCatalog.all(status, onStores); }
+      catch (error) {
+        archive = await backup();
+        if (!archive) throw error;
+        deals = await LCCatalog.fromArchive(archive, onStores);
+      }
+    }
     if (version !== generation) return;
     if (!deals.length) throw new Error('Catálogo vazio');
     storesReady = true;
-    showCatalog(deals, true);
-    if (state.tab === 'deals' && state.platform === 'all' && !state.q && state.sort === 'hot' && !activeFilterChips().length) {
+    showCatalog(deals, true, archive?.previousAt);
+    if (!previousAt && state.tab === 'deals' && state.platform === 'all' && !state.q && state.sort === 'hot' && !activeFilterChips().length) {
       persist('lc_preview_v1', { time: Date.now(), rows: groups.slice(0, PAGE).flatMap(g => g.offers) });
     }
     if (refreshInfo && !refreshInfo.error) setRefreshUI(refreshInfo);
@@ -830,6 +866,8 @@ function render() {
   if (state.store === 'fanatical') note = ' · ' + LCCatalog.currencyNote(state);
   if (runsBySource[state.store]?.ok === false) note = ' · Preços da última coleta disponível. Confira os valores na loja.';
   if (state.tab === 'gift' && runs.some(unavailable)) note += ' · <a href="https://www.nuuvem.com/lp/pt/gift-cards/" target="_blank" rel="noopener">Consultar cartões da Nuuvem na loja ↗</a>';
+  if (state.store === 'gamesporium' && gamesporiumLive) note = ' · Vitrine brasileira consultada há ' + ago(gamesporiumLive.time);
+  else if (previousAt && !shelves.has(state.tab)) note += ' · Cópia de ' + ago(previousAt) + ' atrás. Confira os preços anteriores na loja.';
   const more = hiddenByRegion ? `<button class="link" data-region="all">+${num(hiddenByRegion)} de outras regiões (EUA, Europa…)</button>` : '';
   $('summary').innerHTML = `<span>${num(total)} ${total === 1 ? 'item' : 'itens'}${note}</span>${chips}${more}`;
   grid.setAttribute('aria-busy', String(!selectionReady() && !catalogError));
@@ -1175,7 +1213,12 @@ document.addEventListener('click', e => {
   const pcBtn = e.target.closest('[data-pcmenu]');
   if (pcBtn) { e.stopPropagation(); const open = $('pcMenu').classList.contains('open'); closePops(); if (!open) openPcMenu(pcBtn); return; }
   const pcStore = e.target.closest('[data-pcstore]');
-  if (pcStore) { state.platform = 'pc'; state.store = pcStore.dataset.pcstore; state.dlc = dealsTab(); closePops(); return apply(); }
+  if (pcStore) {
+    state.platform = 'pc'; state.store = pcStore.dataset.pcstore; state.dlc = dealsTab();
+    closePops();
+    if (state.store === 'gamesporium') checkGamesporium();
+    return apply();
+  }
   if (e.target.closest('#filtersBtn')) { const open = $('filtersPanel').classList.contains('open'); closePops(); if (!open) { renderFilters(); placePop($('filtersPanel'), $('filtersBtn'), true); } return; }
   const f = e.target.closest('[data-f]');
   if (f && f.tagName !== 'INPUT') {
@@ -1247,6 +1290,7 @@ applyThemeIcon();
 updateCounts();
 setInterval(() => {
   if (!document.hidden && official()) loadShelf(state.tab);
+  if (!document.hidden && state.store === 'gamesporium') checkGamesporium();
   if (!document.hidden && rows.some(r => !current(r))) {
     rows = rows.filter(current);
     if ($('modal').classList.contains('open')) $('modal').classList.remove('open');
