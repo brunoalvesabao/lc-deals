@@ -431,7 +431,7 @@ let meta = new Map();   // game_key -> { m: metascore, w: desejos }
 let catalogReady = false;
 let storesReady = false;
 function selectionReady() {
-  return catalogReady || (storesReady && (official() || ['gift','bundle'].includes(state.tab)
+  return catalogReady || !!shelves.get(state.tab) || (storesReady && (official() || ['gift','bundle'].includes(state.tab)
     || ['switch','switch2','ps','xbox'].includes(state.platform) || !['all','steam'].includes(state.store)));
 }
 let covers = new Map();
@@ -547,20 +547,42 @@ function thumbHTML(r, extra = '', { w = 400, eager = false } = {}) {
 
 // ---------- dados ----------
 let generation = 0;
+const shelves = new Map(), pendingShelves = new Set();
+async function loadShelf(tab) {
+  if (pendingShelves.has(tab) || shelves.get(tab)?.time > Date.now() - 300000) return;
+  pendingShelves.add(tab);
+  try {
+    const response = await fetch('/api/nintendo?tab=' + tab, {signal: AbortSignal.timeout(9500)});
+    if (!response.ok) return;
+    const shelf = await response.json();
+    if (shelf.tab !== tab || !Array.isArray(shelf.items) || !shelf.items.length ||
+        !Number.isFinite(shelf.time) || shelf.time < Date.parse(runsBySource.nintendo?.ran_at)) return;
+    shelves.set(tab, shelf);
+    LCRanking.update(rows, ranks, shelf);
+    if (state.tab === tab) {
+      apply(false);
+      refreshDetails();
+    }
+  } catch { /* mantém a última lista disponível */ }
+  finally { pendingShelves.delete(tab); }
+}
+function refreshDetails() {
+  if (!$('sheet').dataset.row || !$('modal').classList.contains('open')) return;
+  const row = rows.find(x => x.id === $('sheet').dataset.row && current(x));
+  if (row) openDetails(groupKey(row));
+  else $('modal').classList.remove('open');
+}
 function showCatalog(deals, complete) {
   rows = deals.filter(r => current(r) && !(r.store === 'nuuvem' && r.category === 'gift_card' && runsBySource.nuuvem_gift?.ok === false));
   if (runs.length) for (const row of rows) row.unconfirmed = LCCatalog.unconfirmed(row, runsBySource);
+  for (const shelf of shelves.values()) LCRanking.update(rows, ranks, shelf);
   covers = LCCatalog.covers(rows);
   meta = new Map();
   for (const r of rows) if (r.m != null || r.w) meta.set(r.game_key, {m: r.m, w: r.w});
   catalogReady = complete;
   $('grid').setAttribute('aria-busy', String(!complete));
   apply(false);
-  if ($('sheet').dataset.row && $('modal').classList.contains('open')) {
-    const r = rows.find(x => x.id === $('sheet').dataset.row);
-    if (r) openDetails(groupKey(r));
-    else $('modal').classList.remove('open');
-  }
+  refreshDetails();
 }
 async function loadData() {
   if (!CFG.supabaseUrl || !SUPABASE_ANON_KEY || SUPABASE_ANON_KEY.includes('COLE_SUA')) {
@@ -581,6 +603,10 @@ async function loadData() {
     ranks = LCRanking.lists(status.find(x => x.source === 'nintendo_lists')?.message);
     runs = status.filter(x => x.source !== 'nintendo_lists');
     runsBySource = Object.fromEntries(runs.map(x => [x.source, x]));
+    for (const [tab, shelf] of shelves) {
+      if (shelf.time < Date.parse(runsBySource.nintendo?.ran_at)) shelves.delete(tab);
+      else LCRanking.update(rows, ranks, shelf);
+    }
     renderSettings();
     const archive = await LCCatalog.openArchive(status).catch(() => null);
     if (version !== generation) return;
@@ -618,7 +644,7 @@ async function loadData() {
     console.error(e);
     $('grid').setAttribute('aria-busy', 'false');
     if (!rows.length) $('grid').replaceChildren();
-    showRetry();
+    if (!shelves.has(state.tab)) showRetry();
   }
 }
 function showRetry() {
@@ -796,7 +822,8 @@ function render() {
     const url = state.tab === 'best' ? 'games/best-sellers' : 'sales-and-deals';
     note = ` · <a target="_blank" rel="noopener" href="https://www.nintendo.com/pt-br/store/${url}/">Nintendo Brasil ↗</a>`;
     if (state.tab === 'best') note += ' · inclui jogos sem desconto';
-    if (runsBySource.nintendo) note += ' · ' + (runsBySource.nintendo.ok ? 'atualizado há ' + ago(runsBySource.nintendo.ran_at) : 'falha na atualização, exibindo a última lista disponível');
+    if (shelves.has(state.tab)) note += ' · vitrine consultada há ' + ago(shelves.get(state.tab).time);
+    else if (runsBySource.nintendo) note += ' · ' + (runsBySource.nintendo.ok ? 'atualizado há ' + ago(runsBySource.nintendo.ran_at) : 'falha na atualização, exibindo a última lista disponível');
   } else if (state.tab === 'wanted') note = ' · em ordem de desejos';
   else if (state.tab === 'deals' && state.sort === 'hot') note = ' · popularidade, notas e destaque na eShop';
   if ((state.sort === 'metascore' || state.minMc) && meta.size === 0) note = ' · as notas ainda não foram coletadas';
@@ -806,7 +833,7 @@ function render() {
   const more = hiddenByRegion ? `<button class="link" data-region="all">+${num(hiddenByRegion)} de outras regiões (EUA, Europa…)</button>` : '';
   $('summary').innerHTML = `<span>${num(total)} ${total === 1 ? 'item' : 'itens'}${note}</span>${chips}${more}`;
   grid.setAttribute('aria-busy', String(!selectionReady() && !catalogError));
-  if (catalogError && (!storesReady || !selectionReady() || catalogReady)) {
+  if (catalogError && !shelves.has(state.tab) && (!storesReady || !selectionReady() || catalogReady)) {
     showRetry();
     if (!total) return grid.replaceChildren();
   } else if (!selectionReady()) {
@@ -858,7 +885,7 @@ function buildPlatforms() {
     const lbl = isPc ? `<span class="lbl">${st ? esc(st.label) : 'Lojas'}</span>` : '';
     const ico = p.text || (p.img ? `<img class="picon" src="${p.img}" alt="">`
       : `${p.emblem ? `<img class="emblem" src="${p.emblem}" alt="">` : ''}<span class="mlogo" style="--m:url(${p.mask});width:${p.w}px;height:${p.h}px"></span>`);
-    html += `<button class="pchip ${state.platform === k ? 'on' : ''} ${n ? '' : 'off'}" style="--c:${p.color}" title="${esc(p.title)}" aria-label="${esc(p.title)}" ${isPc ? 'data-pcmenu="1" aria-haspopup="menu"' : `data-platform="${k}"`}>${ico}${lbl}${isPc ? '' : '<small>' + (storesReady ? num(n) : '…') + '</small>'}${isPc ? '<i class="mdi mdi-chevron-down caret"></i>' : ''}</button>`;
+    html += `<button class="pchip ${state.platform === k ? 'on' : ''} ${n ? '' : 'off'}" style="--c:${p.color}" title="${esc(p.title)}" aria-label="${esc(p.title)}" ${isPc ? 'data-pcmenu="1" aria-haspopup="menu"' : `data-platform="${k}"`}>${ico}${lbl}${isPc ? '' : '<small>' + (storesReady || shelves.has(state.tab) ? num(n) : '…') + '</small>'}${isPc ? '<i class="mdi mdi-chevron-down caret"></i>' : ''}</button>`;
   }
   $('platforms').innerHTML = html;
   if ($('pcMenu').classList.contains('open')) {
@@ -956,6 +983,7 @@ function setTab(tab) {
   document.querySelectorAll('[data-tab]').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
   showSettings(false);
   apply();
+  if (official()) loadShelf(tab);
 }
 function updateCounts() {
   $('wishCount').textContent = Object.keys(wishlist).length;
@@ -1218,6 +1246,7 @@ new IntersectionObserver(entries => { if (entries[0].isIntersecting) renderMore(
 applyThemeIcon();
 updateCounts();
 setInterval(() => {
+  if (!document.hidden && official()) loadShelf(state.tab);
   if (!document.hidden && rows.some(r => !current(r))) {
     rows = rows.filter(current);
     if ($('modal').classList.contains('open')) $('modal').classList.remove('open');
