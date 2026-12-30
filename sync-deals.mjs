@@ -17,10 +17,11 @@ import { createClient } from '@supabase/supabase-js';
 import { chromium } from 'playwright-extra';
 import stealth from 'puppeteer-extra-plugin-stealth';
 import fs from 'node:fs';
-import { shops as PC_STORES, offers, artwork, prefetchPages } from './lib/pc.mjs';
+import { shops as PC_STORES, offers, artwork, prefetchPages, addArtwork } from './lib/pc.mjs';
 import { gameKey, pct } from './lib/game.mjs';
 import { nintendoCatalog } from './lib/nintendo.mjs';
 import { gamesporium } from './lib/gamesporium.mjs';
+import { gamersgate } from './lib/gamersgate.mjs';
 import { nuuvemCards } from './lib/nuuvem.mjs';
 import { request } from './lib/http.mjs';
 import { readPage } from './lib/database.mjs';
@@ -140,15 +141,22 @@ function withTimeout(promise, ms, label) {
 // ---------------------------------------------------------------------
 // 1) Catálogos de PC. Cada loja publica seu próprio resultado.
 async function collectShop(store) {
-  let note = null;
-  if (store.key === 'gamesporium') {
-    try {
-      return { rows: (await gamesporium()).map(row => baseRow('gamesporium', row)), note: 'Vitrine oficial BR' };
-    } catch (e) {
-      console.warn('Gamesporium: ' + e.message + '. Consultando o catálogo regional alternativo.');
-      note = 'IsThereAnyDeal BR · vitrine direta indisponível' + (e.status ? ' (HTTP ' + e.status + ')' : '');
-    }
+  const official = {gamesporium, gamersgate}[store.key];
+  if (!official) return regionalOffers(store);
+  // O feed regional pode reunir as versões Mac e Steam do mesmo jogo.
+  // Para essas lojas, a vitrine informa o preço em BRL por produto.
+  const [direct, feed] = await Promise.allSettled([official(), regionalOffers(store)]);
+  if (direct.status === 'fulfilled') {
+    const products = addArtwork(direct.value, feed.status === 'fulfilled' ? feed.value : []);
+    return {rows:products.map(row=>baseRow(store.key,row)), note:'Vitrine oficial BR'};
   }
+  if (feed.status === 'rejected') throw feed.reason;
+  console.warn(store.key + ':',direct.reason.message);
+  const status = direct.reason.status;
+  return {rows:feed.value, note:'IsThereAnyDeal BR · vitrine direta indisponível' + (status ? ' (HTTP ' + status + ')' : '')};
+}
+
+async function regionalOffers(store) {
   if (!ITAD_KEY) throw new Error('Falta o secret ITAD_API_KEY');
   const rows = [];
   const getPage = async (id, offset) => {
@@ -180,7 +188,7 @@ async function collectShop(store) {
       expires_at: d.expiry,
     }));
   }
-  return note ? {rows, note} : rows;
+  return rows;
 }
 
 async function collectExtras() {
@@ -1044,7 +1052,8 @@ const SOURCES = [
 async function save(task, result) {
   const source = task.pc ? 'itad' : task.name;
   const scope = q => {
-    if (task.name === 'gamesporium') return q.eq('store', 'gamesporium').or('source.eq.gamesporium,id.like.gamesporium:itad-%');
+    if (['gamesporium','gamersgate'].includes(task.name)) return q.eq('store', task.name)
+      .or('source.eq.' + task.name + ',id.like.' + task.name + ':itad-%');
     q = q.eq('source', source);
     if (task.pc) return q.eq('store', task.name).like('id', task.name + ':itad-%');
     if (source === 'itad') return q.not('id', 'like', '%:itad-%');
