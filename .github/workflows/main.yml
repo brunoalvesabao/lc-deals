@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       only_sources:
-        description: 'Rodar só algumas fontes (ex: xbox,nintendo). Vazio = todas'
+        description: 'Fontes (ex: xbox,nintendo). Vazio = todas. catalog = só republicar'
         required: false
         default: ''
 
@@ -15,6 +15,7 @@ permissions:
 
 jobs:
   fontes:
+    if: inputs.only_sources != 'catalog'
     runs-on: ubuntu-latest
     outputs:
       lista: ${{ steps.selecao.outputs.lista }}
@@ -71,3 +72,23 @@ jobs:
           path: debug/
           if-no-files-found: ignore
           retention-days: 7
+
+  catalog:
+    name: Catálogo público
+    needs: sync
+    if: ${{ always() && !cancelled() && (inputs.only_sources == 'catalog' || needs.sync.result == 'success' || needs.sync.result == 'failure') }}
+    concurrency:
+      group: lc-public-catalog
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+      - run: node publish-catalog.mjs
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
