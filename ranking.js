@@ -15,6 +15,27 @@ globalThis.LCRanking = {
     } catch { return new Map(); }
     return ranks;
   },
+  // Aplica somente a lista consultada. Um NSUID pode aparecer nas duas
+  // vitrines e ter uma posição diferente em cada uma.
+  update(rows, ranks, shelf) {
+    for (const rank of ranks.values()) delete rank[shelf.tab];
+    const pending = new Map();
+    shelf.items.forEach((item, index) => {
+      if (!ranks.has(item.id)) ranks.set(item.id, {});
+      ranks.get(item.id)[shelf.tab] = index + 1;
+      pending.set(item.id, item);
+    });
+    for (let i = 0; i < rows.length && pending.size; i++) {
+      const prior = rows[i];
+      const item = pending.get(prior.id);
+      if (!item) continue;
+      pending.delete(prior.id);
+      if (prior.checkedAt > shelf.time) continue;
+      rows[i] = { ...prior, ...item, checkedAt: shelf.time, unconfirmed: false, _end: undefined,
+        is_lowest_ever: prior.discount_price === item.discount_price && prior.is_lowest_ever };
+    }
+    for (const item of pending.values()) rows.push({...item, checkedAt: shelf.time});
+  },
   score(group, ranks) {
     const interest = Math.min(100, 9 * Math.log1p(group.want || 0));
     let nintendo = 0;

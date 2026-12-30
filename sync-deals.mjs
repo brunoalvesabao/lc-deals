@@ -18,6 +18,7 @@ import { chromium } from 'playwright-extra';
 import stealth from 'puppeteer-extra-plugin-stealth';
 import fs from 'node:fs';
 import { shops as PC_STORES, offers, artwork, prefetchPages } from './lib/pc.mjs';
+import { gameKey, pct } from './lib/game.mjs';
 import { nintendoCatalog } from './lib/nintendo.mjs';
 import { gamesporium } from './lib/gamesporium.mjs';
 import { nuuvemCards } from './lib/nuuvem.mjs';
@@ -49,17 +50,6 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const chunk = (arr, n) => { const out = []; for (let i = 0; i < arr.length; i += n) out.push(arr.slice(i, i + n)); return out; };
 const round2 = n => (n == null || Number.isNaN(Number(n)) ? null : Math.round(Number(n) * 100) / 100);
 
-function gameKey(title) {
-  return String(title || '')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .replace(/[™®©]/g, '')
-    .replace(/\((?=[^)]*\b(ps4|ps5|xbox|switch|pc|windows)\b)[^)]*\)/gi, ' ')
-    .replace(/\s*[-–:|]\s*(ps4|ps5|xbox series x\|s|xbox one|xbox|nintendo switch|switch|pc)((\s*(e|&|and|\/|,)\s*)(ps4|ps5|xbox series x\|s|xbox one))*\s*$/i, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
-    .trim();
-}
-
 function parseMoney(text) {
   if (text == null) return null;
   if (typeof text === 'number') return text;
@@ -82,11 +72,6 @@ function parseMoney(text) {
   }
   const v = parseFloat(n);
   return Number.isNaN(v) ? null : v;
-}
-
-function pct(orig, sale) {
-  if (!orig || orig <= 0 || sale == null) return 0;
-  return Math.max(0, Math.round((1 - sale / orig) * 100));
 }
 
 function slugify(t) {
