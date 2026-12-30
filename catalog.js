@@ -48,17 +48,26 @@ globalThis.LCCatalog = {
       return data;
     };
   },
-  async openArchive(status) {
+  async openArchive(status, previous = false, bundled = true) {
     if (!globalThis.DecompressionStream) return null;
     const stamp = Math.max(...status.map(s => Date.parse(s.ran_at)));
     if (!Number.isFinite(stamp)) return null;
-    const root = window.LC_CONFIG.supabaseUrl.replace(/\/$/,'') +
-      '/storage/v1/object/public/lc-public-catalog/v1-' + stamp + '/';
-    const res = await fetch(root + 'index.json', {signal:AbortSignal.timeout(4500)});
-    if (!res.ok) return null;
-    const index = await res.json();
-    if (![index.stores, index.steam, index.preview].every(a=>Array.isArray(a) && a.length > 0)) return null;
-    return {root,index};
+    const version = previous ? (await this.read('lc_catalog_release', {select:'stamp'}))[0]?.stamp : stamp;
+    if (!Number.isSafeInteger(version) || version > stamp || (previous && version < Date.now() - 72 * 3600000)) return null;
+    const dir = '/v1-' + version + '/';
+    const roots = [window.LC_CONFIG.supabaseUrl.replace(/\/$/,'') +
+      '/storage/v1/object/public/lc-public-catalog' + dir];
+    if (bundled && !previous && typeof location !== 'undefined') roots.push('/snapshot' + dir);
+    for (const root of roots) {
+      try {
+        const res = await fetch(root + 'index.json', {signal:AbortSignal.timeout(4500)});
+        if (!res.ok) continue;
+        const index = await res.json();
+        if (![index.stores, index.steam, index.preview].every(a=>Array.isArray(a) && a.length > 0)) continue;
+        return {root,index, previousAt:version < stamp ? version : null};
+      } catch { /* sem cópia nesse endereço */ }
+    }
+    return null;
   },
   async fromArchive({root,index}, onStores) {
     const rows = [];
@@ -103,13 +112,15 @@ globalThis.LCCatalog = {
       const inside = ends[i-1]?.startsWith('steam:itad-') && ends[i]?.startsWith('steam:itad-');
       (inside ? steam : first).push(i);
     }
+    let failed = false;
     const worker = async queue => {
-      while (queue.length) {
+      while (!failed && queue.length) {
         const i = queue.shift();
         const range = {after_id: ends[i-1] || ''};
         if (ends[i]) range.through_id = ends[i];
         for (;;) {
-          const page = await read('rpc/lc_catalog_page', range);
+          if (failed) return;
+          const page = await read('rpc/lc_catalog_page', range).catch(error => { failed = true; throw error; });
           for (const item of page) rows.push(this.unpack(item));
           const last = page.at(-1)?.[0];
           if (page.length < 4000 || last === range.through_id) break;
@@ -126,12 +137,13 @@ globalThis.LCCatalog = {
     }
     return rows;
   },
-  unconfirmed(row, runs) {
+  unconfirmed(row, runs, previousAt) {
     const source = row.store === 'nuuvem' && row.category === 'gift_card' ? 'nuuvem_gift'
       : row.id.startsWith('epic:free-') ? 'epic_free'
       : row.id.includes(':giveaway-') || row.id.includes(':bundle-') ? 'itad'
       : row.store;
-    return runs[source]?.ok === false;
+    const run = runs[source];
+    return run?.ok === false || (!!previousAt && !(Date.parse(run?.ran_at) <= previousAt));
   },
   comparePrices(a, b) {
     return Number(!!a.unconfirmed) - Number(!!b.unconfirmed) || a.discount_price - b.discount_price;

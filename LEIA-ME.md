@@ -15,7 +15,7 @@
 
 ## Publicação do catálogo
 
-O último job do workflow lê somente os campos públicos de ofertas e notas com a chave anônima. Usa a chave de serviço no servidor para publicar um índice e os lotes compactados no bucket público exclusivo `lc-public-catalog` do Supabase Storage. A versão usa a data da última coleta. Cada lote é conferido na leitura e o índice só é publicado no fim. A cópia anterior permanece disponível durante a troca. Informe `catalog` no campo de fontes para republicar apenas os arquivos, aproveitando a última coleta. Se houver erro no arquivo ou se a versão ainda não estiver pronta, a interface pode consultar o banco diretamente com as mesmas permissões públicas.
+O último job do workflow lê somente os campos públicos de ofertas e notas com a chave anônima. Usa a chave de serviço no servidor para publicar um índice e os lotes compactados no bucket público exclusivo `lc-public-catalog` do Supabase Storage. A versão usa a data da última coleta. Cada lote é conferido na leitura e o índice só é publicado no fim. A tabela `lc_catalog_release` registra a última versão completa. Durante a publicação ou caso a leitura direta falhe, o site pode usar essa cópia por até 72 horas. Preços de fontes atualizadas depois da cópia são identificados como anteriores, e ofertas vencidas continuam fora da lista. Se esse índice ainda não estiver pronto na implantação, a Vercel tenta incluir uma cópia estática da mesma versão usando apenas as colunas públicas. Uma nova coleta invalida essa cópia. Informe `catalog` no campo de fontes para republicar apenas os arquivos, aproveitando a última coleta. Se houver erro no arquivo ou se a versão ainda não estiver pronta, a interface pode consultar o banco diretamente com as mesmas permissões públicas.
 
 ## Testes
 
@@ -24,7 +24,7 @@ Com Node 22 atualizado ou superior, execute `npm ci` e `npm test`. Os testes usa
 ## Passo a passo (uma vez só)
 
 1. **Chave grátis do IsThereAnyDeal**: entre em https://isthereanydeal.com/apps/my/ , crie uma conta, clique em *Register app* (nome: LC Deals) e copie a **API Key**. Confirme o e-mail para ter limite maior.
-2. **Supabase**. Somente em um banco vazio, rode `supabase/schema.sql` e as migrações de 002 a 006 em ordem. Em bancos existentes com a 004, aplique apenas `supabase/migration-005.sql` e `supabase/migration-006.sql`. Elas indexam as consultas por loja e otimizam o cálculo dos intervalos. Nunca repita o schema inicial em produção, pois ele apaga as tabelas.
+2. **Supabase**. Somente em um banco vazio, rode `supabase/schema.sql` e as migrações de 002 a 007 em ordem. Em bancos existentes com a 004, aplique em ordem as migrações pendentes até `supabase/migration-007.sql`. Elas indexam as consultas por loja e otimizam o cálculo dos intervalos. Nunca repita o schema inicial em produção, pois ele apaga as tabelas.
 3. **GitHub Actions**. Configure os secrets `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `ITAD_API_KEY`.
 4. Em `config.js` coloque a URL e a chave pública (anon) do Supabase. Publique o repositório completo na Vercel. Não coloque a chave de serviço no site.
 5. **Actions → Sincronizar Ofertas → Run workflow**. As lojas executam em paralelo. A Steam pode levar mais tempo durante promoções sazonais.
