@@ -90,30 +90,22 @@
   .pchip[data-pcmenu] { position: relative; width: 76px; justify-content: center; }
   .pchip[data-pcmenu] .caret { position: absolute; right: 7px; font-size: 16px; }
   .pchip[data-pcmenu][aria-expanded="true"] .caret { transform: rotate(180deg); }
-  .pchip[data-pcmenu] .picon { width: 34px; height: 34px; }
   .pchip.console { justify-content: center; gap: 10px; }
   .console small { font-size: 11px; font-variant-numeric: tabular-nums; }
-  .console .brand { display: flex; align-items: center; justify-content: center; gap: 6px; height: 26px; }
-  .brand::before, .brand::after, .eshop-tab::before {
-    content: ""; display: block; background: currentColor;
-    -webkit-mask: var(--logo) var(--pos,center) / var(--size,contain) no-repeat;
-    mask: var(--logo) var(--pos,center) / var(--size,contain) no-repeat;
-  }
-  .brand::before, .eshop-tab::before { width: 24px; height: 24px; }
-  /* O símbolo e o nome ficam alinhados em uma só linha nas duas gerações. */
-  .switch-brand, .eshop-tab::before { --logo: url(img/platforms/switch-series.png); --pos: left top; --size: auto 171%; }
-  .switch-brand::after { width: 72px; height: 20px; --size: 100% auto; --pos: left bottom; }
-  [data-platform="switch2"] .brand::before { width: 46px; }
-  .xbox-brand::before { --logo: url(img/platforms/xbox.svg); }
-  .xbox-brand::after { --logo: url(img/platforms/xbox-word-mask.png); width: 65px; height: 20px; }
-  .ps-brand::before { --logo: url(img/platforms/playstation-mask.svg); width: 126px; height: 24px; }
-  .ps-brand::after { display: none; }
-  .eshop-tab::before { display: inline-block; width: 15px; height: 15px; vertical-align: -2px; margin-right: 6px; color: #e60012; }
-  :root:not([data-theme="light"]) .eshop-tab::before { color: #ff626d; }
+  .brand { display: inline-flex; align-items: center; gap: 6px; }
+  .brand svg, .picon, .eshop-tab svg { display: block; flex: none; fill: currentColor; shape-rendering: geometricPrecision; }
+  .brand .symbol { width: 24px; height: 24px; }
+  .brand .two { width: 19px; height: 24px; margin-left: -3px; }
+  .brand .switch-name { width: 72px; height: 20px; }
+  .brand .xbox-name { width: 65px; height: 20px; }
+  .brand .ps-full { width: 126px; height: 24px; }
+  .brand .ps-symbol { display: none; }
+  .eshop-tab svg { display: inline-block; width: 15px; height: 15px; vertical-align: -2px; margin-right: 6px; color: #e60012; }
+  :root:not([data-theme="light"]) .eshop-tab svg { color: #ff626d; }
   :root:not([data-theme="light"]) .console:not(.on) { color: var(--bright); }
   @media (max-width: 1100px) {
-    .brand::after { display: none; }
-    .ps-brand::before { --logo: url(img/platforms/playstation.svg); width: 29px; height: 29px; }
+    .brand .wordmark { display: none; }
+    .brand .ps-symbol { display: block; width: 29px; height: 29px; }
     .pchip.console { gap: 6px; }
     .pchip[data-pcmenu] { width: 60px; }
     .pchip[data-pcmenu] .caret { right: 2px; }
@@ -124,7 +116,7 @@
     #filtersN { position: absolute; top: -5px; right: -5px; padding-inline: 4px; }
     .plats { gap: 4px; }
     .pchip[data-pcmenu] { width: 50px; }
-    .pchip[data-pcmenu] .picon { width: 30px; height: 30px; }
+    .pchip[data-pcmenu] .picon { width: 24px; height: 24px; }
     .pchip[data-pcmenu] .caret { font-size: 13px; right: 1px; }
     .plats:not(.eshop) .pchip small { display: none; }
     .plats:not(.eshop) .pchip.console { min-width: 40px; padding: 0 4px; }
@@ -138,13 +130,13 @@
   }
   @media (max-width: 389px) {
     .tabs .tab { font-size: 13px; padding-inline: 5px; }
-    .eshop-tab::before { margin-right: 4px; }
+    .eshop-tab svg { margin-right: 4px; }
   }
   @media (max-width: 379px) {
     .plats:not(.eshop) .pchip.console { min-width: 36px; padding: 0 3px; }
-    .plats:not(.eshop) .brand::before { width: 21px; height: 21px; }
-    .plats:not(.eshop) [data-platform="switch2"] .brand::before { width: 40px; }
-    .plats:not(.eshop) .ps-brand::before { width: 26px; height: 26px; }
+    .plats:not(.eshop) .brand .symbol { width: 21px; height: 21px; }
+    .plats:not(.eshop) .brand .two { width: 16px; height: 21px; }
+    .plats:not(.eshop) .brand .ps-symbol { width: 26px; height: 26px; }
   }
   .badge-n { background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 7px; }
 
@@ -175,7 +167,7 @@
   .slogo { height: 30px; width: auto; border-radius: 6px; display: block; flex: none; }
   .slogo.wm { height: 20px; border-radius: 0; }
   .mitem .slogo-box { display: flex; align-items: center; gap: 10px; flex: none; }
-  .picon { height: 30px; width: 30px; border-radius: 6px; display: block; }
+  .picon { height: 26px; width: 26px; }
   .plats .all { order: -2; }
   .plats [data-pcmenu], .plats [data-cards] { order: -1; }
   .plats [data-cards] img { height: 24px; border-radius: 5px; }
@@ -339,8 +331,8 @@
     <div class="listonly">
       <div class="tabs" id="tabs">
         <button class="tab on" data-tab="deals">Ofertas</button>
-        <button class="tab eshop-tab" data-tab="featured" title="Grandes ofertas da Nintendo eShop" aria-label="Grandes ofertas da Nintendo eShop">Grandes ofertas</button>
-        <button class="tab eshop-tab" data-tab="best" title="Mais vendidos da Nintendo eShop" aria-label="Mais vendidos da Nintendo eShop">Mais vendidos</button>
+        <button class="tab eshop-tab" data-tab="featured" title="Grandes ofertas da Nintendo eShop" aria-label="Grandes ofertas da Nintendo eShop"><svg aria-hidden="true"><use href="img/platforms/marks.svg#switch"/></svg>Grandes ofertas</button>
+        <button class="tab eshop-tab" data-tab="best" title="Mais vendidos da Nintendo eShop" aria-label="Mais vendidos da Nintendo eShop"><svg aria-hidden="true"><use href="img/platforms/marks.svg#switch"/></svg>Mais vendidos</button>
         <button class="tab" data-tab="wanted">Mais caçados</button>
         <button class="tab" data-tab="free">Grátis</button>
         <button class="tab" data-tab="gift">Gift cards</button>
@@ -454,7 +446,7 @@ const PLATFORMS = {
   switch2: { brand: 'switch', color: '#e60012', bright: '#ff626d', title: 'Nintendo Switch 2' },
   ps:      { brand: 'ps', color: '#0068c5', bright: '#64b5ff', title: 'PlayStation' },
   xbox:    { brand: 'xbox', color: '#107c10', bright: '#63ce59', title: 'Xbox' },
-  pc:     { img: 'img/pc-game.png', color: '#8b5cf6', title: 'PC' },
+  pc:      { title: 'PC' },
 };
 const PLATFORM_LABEL = { switch: 'Switch', switch2: 'Switch 2', ps: 'PlayStation', xbox: 'Xbox', pc: 'PC', giftcard: 'Gift card' };
 const PLATFORM_SOURCE = { switch: 'nintendo', switch2: 'nintendo', xbox: 'xbox', ps: 'playstation' };
@@ -963,6 +955,16 @@ function countsBy(fn, ignore) {
   for (const r of rows) if (rowPasses(r, ignore)) { const k = fn(r); c[k] = (c[k] || 0) + 1; }
   return c;
 }
+function mark(id, css) {
+  return `<svg aria-hidden="true" class="${css}"><use href="img/platforms/marks.svg#${id}"/></svg>`;
+}
+
+function platformLogo(key, brand) {
+  if (brand === 'ps') return mark('ps', 'ps-symbol') + mark('ps-full', 'wordmark ps-full');
+  return mark(brand, 'symbol') + (key === 'switch2' ? mark('two', 'two') : '')
+    + mark(brand + '-name', 'wordmark ' + brand + '-name');
+}
+
 function buildPlatforms() {
   const pc = countsBy(platformOf, 'platform');
   const total = Object.values(pc).reduce((a, b) => a + b, 0);
@@ -982,13 +984,13 @@ function buildPlatforms() {
     if (k === 'pc') {
       const label = active && state.store !== 'all' ? 'PC · ' + storeInfo(state.store).label : 'PC · Escolher loja';
       html += `<button class="${classes}" data-pcmenu="1" aria-haspopup="menu" aria-controls="pcMenu" aria-expanded="false" title="${esc(label)}" aria-label="${esc(label)}">
-        <img class="picon" src="${p.img}" alt=""><i class="mdi mdi-chevron-down caret" aria-hidden="true"></i>
+        ${mark('pc', 'picon')}<i class="mdi mdi-chevron-down caret" aria-hidden="true"></i>
       </button>`;
       continue;
     }
     const count = storesReady || shelves.has(state.tab) ? num(n) : '…';
     html += `<button class="${classes} console" style="--c:${p.color};--bright:${p.bright}" title="${p.title}" aria-label="${p.title}, ${count}" aria-pressed="${active}" data-platform="${k}">
-      <span class="brand ${p.brand}-brand" aria-hidden="true"></span><small>${count}</small>
+      <span class="brand">${platformLogo(k, p.brand)}</span><small>${count}</small>
     </button>`;
   }
   $('platforms').innerHTML = html;
@@ -1053,7 +1055,7 @@ function openPcMenu(anchor) {
   const items = PC_STORES.filter(s => byStore[s] || s === state.store || (!storesReady && dealsTab() && s !== 'outras'));
   const count = s => catalogReady || (storesReady && s !== 'steam') ? num(byStore[s] || 0) : '…';
   $('pcMenu').innerHTML = `
-    <button class="mitem ${state.platform === 'pc' && state.store === 'all' ? 'on' : ''}" data-pcstore="all"><img class="picon" src="${PLATFORMS.pc.img}" alt="">Todas as lojas<small>${catalogReady ? num(pcTotal) : '…'}</small></button>
+    <button class="mitem ${state.platform === 'pc' && state.store === 'all' ? 'on' : ''}" data-pcstore="all">${mark('pc', 'picon')}Todas as lojas<small>${catalogReady ? num(pcTotal) : '…'}</small></button>
     <div class="msep"></div>
     ${items.map(s => `<button class="mitem ${state.platform === 'pc' && state.store === s ? 'on' : ''} ${byStore[s] ? '' : 'off'}" data-pcstore="${s}">${storeLogo(s)}<small>${count(s)}</small></button>`).join('')}`;
   anchor.setAttribute('aria-expanded', 'true');

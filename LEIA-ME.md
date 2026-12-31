@@ -80,4 +80,4 @@ O GitHub não garante o minuto exato: em horários cheios, a execução agendada
 
 ## Ícones das plataformas
 
-Os filtros usam o [logo do Nintendo Switch 2](https://assets.nintendo.com/image/upload/f_png/ncom/en_US/gaming-systems/switch-2/features/logo) e os símbolos de [Xbox](https://cdn.jsdelivr.net/npm/simple-icons@v12/icons/xbox.svg) e [PlayStation](https://cdn.jsdelivr.net/npm/simple-icons@v12/icons/playstation.svg) do Simple Icons v12. Os arquivos são servidos localmente. Em telas menores, os símbolos substituem os nomes e as contagens permanecem nos rótulos de acessibilidade.
+A barra usa símbolos e nomes em formato vetorial de `img/platforms/marks.svg`, com as cores de cada botão. O desenho do Switch usa como referência o [logo do Nintendo Switch 2](https://assets.nintendo.com/image/upload/f_png/ncom/en_US/gaming-systems/switch-2/features/logo). Os símbolos de [Xbox](https://cdn.jsdelivr.net/npm/simple-icons@v12/icons/xbox.svg) e [PlayStation](https://cdn.jsdelivr.net/npm/simple-icons@v12/icons/playstation.svg) vêm do Simple Icons v12. Em telas menores, os símbolos substituem os nomes e as contagens permanecem nos rótulos de acessibilidade.
