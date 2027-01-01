@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LC Deals</title>
+<!-- LC:icons -->
 <meta name="theme-color" content="#0d1117">
 <script>
   (function () {
@@ -48,8 +49,9 @@
   /* ---------- topo ---------- */
   header { position: sticky; top: 0; z-index: 20; background: var(--header); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
   .top { display: flex; gap: 10px; align-items: center; padding: 12px 0; flex-wrap: wrap; }
-  .logo { font-weight: 800; font-size: 20px; letter-spacing: -.02em; display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .logo { background: none; border: 0; padding: 0; font-weight: 800; font-size: 20px; letter-spacing: -.02em; display: flex; align-items: center; gap: 8px; cursor: pointer; }
   .logo b { background: var(--accent); color: #fff; border-radius: 8px; padding: 2px 8px; }
+  .logo img { display: block; width: 52px; height: 52px; object-fit: contain; border-radius: 24%; }
   .search { flex: 1 1 240px; position: relative; }
   .search i { position: absolute; left: 11px; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 18px; }
   .search input { width: 100%; height: 40px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0 12px 0 36px; outline: none; }
@@ -129,6 +131,7 @@
     .plats:not(.eshop) .pchip.all { padding: 0 6px; }
   }
   @media (max-width: 389px) {
+    .top .logo img + span { display: none; }
     .tabs .tab { font-size: 13px; padding-inline: 5px; }
     .eshop-tab svg { margin-right: 4px; }
   }
@@ -289,7 +292,8 @@
     .top .btn.icon { width: 34px; }
     .top .search { order: 1; flex: 1 1 120px; min-width: 0; }
     .top select { order: 2; width: 39%; padding-right: 27px; font-size: 13px; }
-    .top .logo { margin-right: auto; font-size: 17px; gap: 4px; }
+    .top .logo { margin-right: auto; font-size: 17px; gap: 6px; }
+    .logo img { width: 44px; height: 44px; }
     .tabs { font-size: 14px; }
     .pchip { padding: 0 8px; height: 36px; gap: 4px; }
     .filterbar { padding: 6px 0; flex-wrap: wrap; }
@@ -310,7 +314,9 @@
 <header>
   <div class="wrap">
     <div class="top">
-      <div class="logo" id="logo"><b>LC</b> Deals</div>
+      <button type="button" class="logo" id="logo" aria-label="LC Deals – Voltar às ofertas">
+        <!-- LC:brand --><b>LC</b> Deals<!-- /LC:brand -->
+      </button>
       <div class="search listonly"><i class="mdi mdi-magnify"></i><input id="q" type="search" aria-label="Buscar jogo ou gift card" placeholder="Buscar…" autocomplete="off"></div>
       <select id="sort" class="btn listonly" aria-label="Ordenar">
         <option value="hot">Relevância</option>

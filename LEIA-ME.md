@@ -78,6 +78,10 @@ O GitHub não garante o minuto exato: em horários cheios, a execução agendada
 - Instant Gaming: a plataforma do gift card vem da página onde ele aparece (Xbox, PlayStation, Nintendo, PC). O robô tenta ativar a região Brasil e também busca cartões "BRL" direto.
 - Loaded: logo no menu de PC; gift cards da Loaded também ganham plataforma pelo nome.
 
+## Ícone do LC Deals
+
+A publicação usa uma imagem PNG, JPG ou WebP da pasta [img/brand](img/brand) no cabeçalho, na aba do navegador e no atalho da tela inicial. Deixe apenas uma imagem nessa pasta. A Vercel copia o arquivo sem alterar a resolução. Quando a pasta não tem imagem, o cabeçalho conserva a marca em texto.
+
 ## Ícones das plataformas
 
 A barra usa símbolos e nomes em formato vetorial de `img/platforms/marks.svg`, com as cores de cada botão. O desenho do Switch usa como referência o [logo do Nintendo Switch 2](https://assets.nintendo.com/image/upload/f_png/ncom/en_US/gaming-systems/switch-2/features/logo). Os símbolos de [Xbox](https://cdn.jsdelivr.net/npm/simple-icons@v12/icons/xbox.svg) e [PlayStation](https://cdn.jsdelivr.net/npm/simple-icons@v12/icons/playstation.svg) vêm do Simple Icons v12. Em telas menores, os símbolos substituem os nomes e as contagens permanecem nos rótulos de acessibilidade.

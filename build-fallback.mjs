@@ -1,11 +1,14 @@
 // Uma implantação pode acontecer antes de o Actions publicar o índice.
 // Neste caso, inclua no site uma cópia da mesma versão pública. Não usa
 // a chave de serviço e não altera o banco ou o bucket.
-import { cp, mkdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { archive, columns, parts } from './lib/archive.mjs';
+import { withBrand } from './lib/brand.mjs';
 const out = 'dist';
 await mkdir(out, {recursive:true});
-for (const file of ['index.html','config.js','catalog.js','ranking.js','img']) {
+const html = await readFile('index.html', 'utf8');
+await writeFile(out + '/index.html', withBrand(html, await readdir('img/brand')));
+for (const file of ['config.js','catalog.js','ranking.js','img']) {
   await cp(file, out + '/' + file, {recursive:true});
 }
 
